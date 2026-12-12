@@ -67,3 +67,15 @@
   min-height: 320px;
   height: min(800px, calc(100vh - 140px));
 }
+
+.rate-confirmation-modal-status {
+  margin: 0;
+  padding: 2rem 1rem;
+  background: white;
+  color: #445;
+  text-align: center;
+}
+
+.rate-confirmation-modal-status.error {
+  color: #842029;
+}

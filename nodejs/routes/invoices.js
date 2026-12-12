@@ -1,7 +1,9 @@
 const express = require('express');
 const router = express.Router();
 const multer = require('multer');
-const { Invoice, Load, InvoiceRule } = require('../db/database');
+const mongoose = require('mongoose');
+const { Invoice, Load, InvoiceRule, PaymentSubmission } = require('../db/database');
+const { safeProofPath, contentTypeForProof } = require('../services/paymentProofFiles');
 const { generateInvoicePDF, formatDate } = require('../services/pdfService');
 const { computeInvoiceWeekFields } = require('../services/invoiceWeekService');
 const { resolveCarrier } = require('../services/carrierResolutionService');
@@ -773,6 +775,139 @@ router.post('/import-old-loads-xlsx', uploadOldLoadsWorkbook.single('file'), asy
     if (req.file && fs.existsSync(req.file.path)) {
       try { fs.unlinkSync(req.file.path); } catch (e) { /* ignore */ }
     }
+  }
+});
+
+function invoiceAmountOf(invoice) {
+  if (!invoice) return 0;
+  return toCurrency(invoice.total || invoice.balanceDue || invoice.subtotal || 0);
+}
+
+function serializePaymentSubmission(submission) {
+  const invoice = submission.invoice_id && typeof submission.invoice_id === 'object'
+    ? submission.invoice_id
+    : null;
+  const carrier = submission.carrier_id && typeof submission.carrier_id === 'object'
+    ? submission.carrier_id
+    : null;
+  const amount = invoice ? invoiceAmountOf(invoice) : toCurrency(submission.amount || 0);
+  const paidAmount = invoice
+    ? (invoice.paid ? amount : toCurrency(invoice.paid_amount || 0))
+    : 0;
+  const carrierName = (carrier && carrier.name)
+    || submission.carrier_name
+    || (invoice && invoice.carrier_name)
+    || (invoice && invoice.billTo && invoice.billTo.name)
+    || 'Carrier';
+  return {
+    _id: submission._id,
+    invoice_id: invoice ? invoice._id : submission.invoice_id,
+    invoice_number: (invoice && invoice.invoice_number) || submission.invoice_number || '',
+    carrier_name: carrierName,
+    amount,
+    remaining: toCurrency(Math.max(amount - paidAmount, 0)),
+    submitted_at: submission.submitted_at,
+    mime_type: submission.mime_type || '',
+    filename: submission.original_filename || ''
+  };
+}
+
+async function loadPendingSubmission(id) {
+  if (!mongoose.Types.ObjectId.isValid(id)) return null;
+  return PaymentSubmission.findOne({ _id: id, status: 'pending' });
+}
+
+router.get('/payment-submissions', async (req, res) => {
+  try {
+    const submissions = await PaymentSubmission.find({ status: 'pending' })
+      .populate('invoice_id', 'invoice_number total subtotal balanceDue paid paid_amount carrier_name billTo')
+      .populate('carrier_id', 'name')
+      .sort({ submitted_at: -1 });
+    res.json(submissions.map(serializePaymentSubmission));
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+router.get('/payment-submissions/:id/file', async (req, res) => {
+  try {
+    const submission = await loadPendingSubmission(req.params.id);
+    if (!submission) return res.status(404).json({ error: 'Payment notification not found' });
+
+    const absolutePath = safeProofPath(submission.file_path);
+    if (!absolutePath || !fs.existsSync(absolutePath)) {
+      return res.status(404).json({ error: 'Payment proof file not found' });
+    }
+
+    const filename = (submission.original_filename || path.basename(absolutePath))
+      .replace(/[^\w.\- ]+/g, '_') || 'payment-proof';
+    res.setHeader('Content-Type', contentTypeForProof(absolutePath, submission.mime_type));
+    res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    fs.createReadStream(absolutePath).pipe(res);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+router.post('/payment-submissions/:id/confirm', async (req, res) => {
+  try {
+    const submission = await loadPendingSubmission(req.params.id);
+    if (!submission) return res.status(404).json({ error: 'Payment notification not found' });
+
+    const invoice = await Invoice.findById(submission.invoice_id);
+    if (!invoice) return res.status(404).json({ error: 'Invoice not found' });
+
+    const paidDateInput = (req.body && req.body.paid_date) || '';
+    let parsedPaidDate;
+    if (paidDateInput) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(paidDateInput)) {
+        return res.status(400).json({ error: 'paid_date must be a valid date (YYYY-MM-DD)' });
+      }
+      parsedPaidDate = new Date(`${paidDateInput}T00:00:00.000Z`);
+      if (Number.isNaN(parsedPaidDate.getTime())) {
+        return res.status(400).json({ error: 'paid_date must be a valid date (YYYY-MM-DD)' });
+      }
+    } else {
+      const paidDate = new Date();
+      parsedPaidDate = new Date(Date.UTC(
+        paidDate.getUTCFullYear(),
+        paidDate.getUTCMonth(),
+        paidDate.getUTCDate()
+      ));
+    }
+    const invoiceTotal = invoiceAmountOf(invoice);
+
+    invoice.paid = true;
+    invoice.paid_date = parsedPaidDate;
+    invoice.is_partial_payment = false;
+    invoice.paid_amount = invoiceTotal > 0 ? invoiceTotal : toCurrency(invoice.paid_amount || 0);
+    await invoice.save();
+
+    submission.status = 'confirmed';
+    submission.reviewed_at = new Date();
+    await submission.save();
+
+    const populated = await Invoice.findById(invoice._id)
+      .populate('load_ids', 'load_number pickup_date delivery_date carrier_pay carrier_id invoice_monday invoice_week_id')
+      .populate('load_ids.carrier_id', 'name aliases');
+    res.json(populated);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+router.post('/payment-submissions/:id/reject', async (req, res) => {
+  try {
+    const submission = await loadPendingSubmission(req.params.id);
+    if (!submission) return res.status(404).json({ error: 'Payment notification not found' });
+
+    submission.status = 'rejected';
+    submission.reviewed_at = new Date();
+    await submission.save();
+    res.json({ ok: true });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
   }
 });
 

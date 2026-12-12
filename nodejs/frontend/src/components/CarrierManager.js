@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { getCarriers, createCarrier, updateCarrier, deleteCarrier } from '../services/api';
+import CarrierUsersPanel from './CarrierUsersPanel';
 import './CarrierManager.css';
 
 const CarrierManager = () => {
   const [carriers, setCarriers] = useState([]);
   const [showForm, setShowForm] = useState(false);
+  const [usersCarrierId, setUsersCarrierId] = useState(null);
   const [editingCarrier, setEditingCarrier] = useState(null);
   const [formData, setFormData] = useState({
     name: '',
@@ -93,7 +95,7 @@ const CarrierManager = () => {
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this carrier?')) {
+    if (!window.confirm('Delete this carrier? Portal users for this carrier will also be removed.')) {
       return;
     }
     try {
@@ -264,22 +266,34 @@ const CarrierManager = () => {
 
       <div className="carriers-list">
         {carriers.map(carrier => (
-          <div key={carrier._id} className="carrier-item">
-            <div className="carrier-info">
-              <strong>{carrier.name}</strong>
-              {carrier.aliases && carrier.aliases.length > 0 && (
-                <span className="aliases"> ({carrier.aliases.join(', ')})</span>
-              )}
-              {carrier.billTo && carrier.billTo.name && (
-                <div className="bill-to-info">
-                  <small>Bill To: {carrier.billTo.name}</small>
-                </div>
-              )}
+          <div key={carrier._id} className="carrier-block">
+            <div className="carrier-item">
+              <div className="carrier-info">
+                <strong>{carrier.name}</strong>
+                {carrier.aliases && carrier.aliases.length > 0 && (
+                  <span className="aliases"> ({carrier.aliases.join(', ')})</span>
+                )}
+                {carrier.billTo && carrier.billTo.name && (
+                  <div className="bill-to-info">
+                    <small>Bill To: {carrier.billTo.name}</small>
+                  </div>
+                )}
+              </div>
+              <div className="carrier-actions">
+                <button onClick={() => handleEdit(carrier)} className="edit-btn" type="button">Edit</button>
+                <button
+                  type="button"
+                  className="users-btn"
+                  onClick={() => setUsersCarrierId(usersCarrierId === carrier._id ? null : carrier._id)}
+                >
+                  {usersCarrierId === carrier._id ? 'Hide users' : 'Users'}
+                </button>
+                <button onClick={() => handleDelete(carrier._id)} className="delete-btn" type="button">Delete</button>
+              </div>
             </div>
-            <div className="carrier-actions">
-              <button onClick={() => handleEdit(carrier)} className="edit-btn">Edit</button>
-              <button onClick={() => handleDelete(carrier._id)} className="delete-btn">Delete</button>
-            </div>
+            {usersCarrierId === carrier._id && (
+              <CarrierUsersPanel carrierId={carrier._id} carrierName={carrier.name} />
+            )}
           </div>
         ))}
       </div>

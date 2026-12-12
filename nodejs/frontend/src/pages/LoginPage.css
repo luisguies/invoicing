@@ -6,6 +6,23 @@
   background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
 }
 
+.login-page.carrier-login {
+  background: linear-gradient(135deg, #0f4c5c 0%, #1b6ca8 100%);
+}
+
+.login-page.carrier-login .form-group input:focus {
+  border-color: #1b6ca8;
+  box-shadow: 0 0 0 3px rgba(27, 108, 168, 0.15);
+}
+
+.login-page.carrier-login .login-button {
+  background: #1b6ca8;
+}
+
+.login-page.carrier-login .login-button:hover:not(:disabled) {
+  background: #155a8a;
+}
+
 .login-container {
   background: white;
   padding: 40px;
@@ -17,9 +34,16 @@
 
 .login-container h1 {
   text-align: center;
-  margin-bottom: 30px;
+  margin-bottom: 6px;
   color: #333;
   font-size: 28px;
+}
+
+.login-subtitle {
+  text-align: center;
+  margin: 0 0 28px;
+  color: #777;
+  font-size: 14px;
 }
 
 .login-form {
@@ -83,5 +107,24 @@
 .login-button:disabled {
   background: #ccc;
   cursor: not-allowed;
+}
+
+.login-hint {
+  margin: 14px 0 0;
+  color: #777;
+  font-size: 13px;
+  text-align: center;
+}
+
+.login-site-link {
+  display: block;
+  margin-top: 14px;
+  text-align: center;
+  color: #667eea;
+  font-size: 14px;
+}
+
+.login-page.carrier-login .login-site-link {
+  color: #1b6ca8;
 }
 

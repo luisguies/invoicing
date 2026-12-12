@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { createLoad, getCarriers, getDriversByCarrier } from '../services/api';
 import { parseDateInputToUtcDate } from '../utils/dateUtils';
@@ -19,6 +19,8 @@ const CreateLoadPage = () => {
 
   const [error, setError] = useState(null);
   const [message, setMessage] = useState(null);
+  const [rateConfirmationFile, setRateConfirmationFile] = useState(null);
+  const rateConfirmationInputRef = useRef(null);
 
   const [form, setForm] = useState({
     carrier_id: '',
@@ -82,6 +84,43 @@ const CreateLoadPage = () => {
     setForm((prev) => ({ ...prev, [key]: value }));
   };
 
+  const onRateConfirmationChange = (e) => {
+    const file = e.target.files && e.target.files[0] ? e.target.files[0] : null;
+    if (!file) {
+      setRateConfirmationFile(null);
+      return;
+    }
+
+    const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    if (!isPdf) {
+      setError('Rate confirmation must be a PDF');
+      e.target.value = '';
+      setRateConfirmationFile(null);
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setError('Rate confirmation must be 10MB or smaller');
+      e.target.value = '';
+      setRateConfirmationFile(null);
+      return;
+    }
+
+    setError(null);
+    setRateConfirmationFile(file);
+    setForm((prev) => ({ ...prev, pdf_filename: file.name }));
+  };
+
+  const clearRateConfirmation = () => {
+    setForm((prev) => ({
+      ...prev,
+      pdf_filename: rateConfirmationFile && prev.pdf_filename === rateConfirmationFile.name
+        ? 'manual-entry.pdf'
+        : prev.pdf_filename
+    }));
+    setRateConfirmationFile(null);
+    if (rateConfirmationInputRef.current) rateConfirmationInputRef.current.value = '';
+  };
+
   const validate = () => {
     const errors = [];
     if (!toTrim(form.load_number)) errors.push('Load # is required');
@@ -143,7 +182,7 @@ const CreateLoadPage = () => {
         confirmed: !!form.confirmed
       };
 
-      const created = await createLoad(payload);
+      const created = await createLoad(payload, rateConfirmationFile);
       setMessage(`Load created: ${created?.load_number || payload.load_number}`);
       setTimeout(() => navigate('/list'), 600);
     } catch (err) {
@@ -280,10 +319,38 @@ const CreateLoadPage = () => {
             />
           </div>
 
+          <div className="form-group span-2">
+            <label htmlFor="rate-confirmation-file">Rate Confirmation</label>
+            <div className="rate-confirmation-picker">
+              <input
+                id="rate-confirmation-file"
+                ref={rateConfirmationInputRef}
+                type="file"
+                accept="application/pdf,.pdf"
+                onChange={onRateConfirmationChange}
+                disabled={saving}
+              />
+              {rateConfirmationFile && (
+                <button type="button" className="clear-file-btn" onClick={clearRateConfirmation} disabled={saving}>
+                  Remove
+                </button>
+              )}
+            </div>
+            <small>
+              {rateConfirmationFile
+                ? `${rateConfirmationFile.name} will be linked to this load. Open it later with View Rate Confirmation.`
+                : 'Optional PDF. If you add one, it can be opened from the loads list.'}
+            </small>
+          </div>
+
           <div className="form-group">
             <label>PDF Filename *</label>
             <input type="text" value={form.pdf_filename} onChange={onChange('pdf_filename')} disabled={saving} />
-            <small>Required by the current DB schema. Any placeholder is fine (ex: manual-entry.pdf).</small>
+            <small>
+              {rateConfirmationFile
+                ? 'Name stored with the load. The uploaded PDF is what View Rate Confirmation opens.'
+                : 'Required when no document is uploaded. A placeholder such as manual-entry.pdf is fine.'}
+            </small>
           </div>
 
           <div className="form-group checkbox">

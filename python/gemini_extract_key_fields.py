@@ -34,8 +34,8 @@ def extract_data_with_gemini(model, raw_text: str) -> Optional[Dict]:
     prompt = f"""
     You are an expert at extracting key information from freight rate confirmation documents.
     Extract the following fields from the provided raw text:
-    - pickup_date (format: MM/DD/YYYY)
-    - delivery_date (format: MM/DD/YYYY)
+    - pickup_date (format: YYYY-MM-DD)
+    - delivery_date (format: YYYY-MM-DD)
     - origin (City, State format, e.g., "Houston, TX")
     - destination (City, State format, e.g., "Fort Lupton, CO")
     - amount (numeric value, e.g., 3200.00)
@@ -56,8 +56,8 @@ def extract_data_with_gemini(model, raw_text: str) -> Optional[Dict]:
     Return the extracted data as a JSON object.
     Example:
     {{
-      "pickup_date": "09/23/2025",
-      "delivery_date": "09/25/2025",
+      "pickup_date": "2025-09-23",
+      "delivery_date": "2025-09-25",
       "origin": "Houston, TX",
       "destination": "Fort Lupton, CO",
       "amount": 3200.00,

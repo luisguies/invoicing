@@ -240,9 +240,42 @@
     max-width: none;
   }
 
+  /* Always use desktop table layout when printing */
   .report-table {
+    display: table;
+    width: 100%;
     box-shadow: none;
     border: 1px solid #dee2e6;
+  }
+
+  .report-table thead {
+    display: table-header-group;
+  }
+
+  .report-table tbody {
+    display: table-row-group;
+  }
+
+  .report-table tfoot {
+    display: table-footer-group;
+  }
+
+  .report-table tr {
+    display: table-row;
+    border: none;
+    border-radius: 0;
+    margin: 0;
+  }
+
+  .report-table th,
+  .report-table td {
+    display: table-cell;
+    width: auto;
+  }
+
+  .report-table td::before {
+    content: none;
+    display: none;
   }
 
   .report-header {
@@ -256,7 +289,7 @@
   display: none;
 }
 
-@media (max-width: 768px) {
+@media screen and (max-width: 768px) {
   .report-table thead,
   .report-table tfoot {
     display: none;

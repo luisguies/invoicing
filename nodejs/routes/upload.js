@@ -17,6 +17,49 @@ function toUploadsRelativePath(filePath) {
   return filename ? `uploads/${filename}` : null;
 }
 
+function utcDate(year, month, day) {
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  if (year < 2000 || year > 2100) return null;
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  if (
+    Number.isNaN(parsed.getTime()) ||
+    parsed.getUTCFullYear() !== year ||
+    parsed.getUTCMonth() !== month - 1 ||
+    parsed.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return parsed;
+}
+
+function cleanPlace(value) {
+  const text = String(value ?? '').trim();
+  if (!text || /^(not_found|none|null|n\/a|na|unknown)$/i.test(text)) return '';
+  return text;
+}
+
+function parseOcrDate(value) {
+  if (value == null || value === '') return null;
+  if (value instanceof Date) return utcDate(value.getUTCFullYear(), value.getUTCMonth() + 1, value.getUTCDate());
+
+  const text = String(value).trim();
+  if (!text || /^(not_found|none|null|n\/a|na)$/i.test(text)) return null;
+
+  const iso = text.match(/(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) return utcDate(Number(iso[1]), Number(iso[2]), Number(iso[3]));
+
+  const us = text.match(/(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})/);
+  if (us) {
+    let year = Number(us[3]);
+    if (us[3].length === 2) year += 2000;
+    return utcDate(year, Number(us[1]), Number(us[2]));
+  }
+
+  const direct = new Date(text);
+  if (Number.isNaN(direct.getTime())) return null;
+  return utcDate(direct.getUTCFullYear(), direct.getUTCMonth() + 1, direct.getUTCDate());
+}
+
 // Configure multer for file uploads
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
@@ -33,6 +76,11 @@ const storage = multer.diskStorage({
   }
 });
 
+function isPdfUpload(file) {
+  const extension = path.extname(file.originalname || '').toLowerCase();
+  return file.mimetype === 'application/pdf' || extension === '.pdf';
+}
+
 const upload = multer({
   storage: storage,
   fileFilter: (req, file, cb) => {
@@ -47,24 +95,41 @@ const upload = multer({
   }
 });
 
-// Upload and process single PDF
-router.post('/', upload.single('file'), async (req, res) => {
-  try {
-    if (!req.file) {
-      return res.status(400).json({ error: 'No file uploaded' });
+const officeStyleUpload = multer({
+  storage: storage,
+  fileFilter: (req, file, cb) => {
+    if (isPdfUpload(file)) {
+      cb(null, true);
+    } else {
+      cb(new Error('Only PDF files are allowed'), false);
     }
+  },
+  limits: {
+    fileSize: 10 * 1024 * 1024,
+    files: 40
+  }
+});
 
-    const filePath = req.file.path;
-    const filename = req.file.originalname;
+async function ingestRateConfirmationPdf(file) {
+  if (!file) {
+    return { status: 400, body: { error: 'No file uploaded' } };
+  }
 
-    // Read file buffer
+  const filePath = file.path;
+  const filename = file.originalname;
+  let saved = false;
+
+  const discardFile = () => {
+    if (filePath && fs.existsSync(filePath)) fs.unlinkSync(filePath);
+  };
+
+  try {
     const fileBuffer = fs.readFileSync(filePath);
-
-    // Process PDF with OCR
     const ocrData = await processPDFBuffer(fileBuffer, filename);
 
     if (!ocrData) {
-      return res.status(400).json({ error: 'Could not extract data from PDF' });
+      discardFile();
+      return { status: 400, body: { error: 'Could not extract data from PDF' } };
     }
 
     // Resolve carrier using whitelist and aliases
@@ -85,6 +150,13 @@ router.post('/', upload.single('file'), async (req, res) => {
       review_reason = 'carrier_unconfirmed';
     }
 
+    if (ocrData.needs_review) {
+      needs_review = true;
+      if (!review_reason) {
+        review_reason = 'dates_need_review';
+      }
+    }
+
     // Process driver (only if we have a carrier_id)
     let driver_id = null;
     if (carrier_id && ocrData.driver_name) {
@@ -100,16 +172,36 @@ router.post('/', upload.single('file'), async (req, res) => {
     }
 
     // Parse dates
-    const pickupDate = ocrData.pickup_date ? new Date(ocrData.pickup_date) : null;
-    const deliveryDate = ocrData.delivery_date ? new Date(ocrData.delivery_date) : null;
+    const pickupDate = parseOcrDate(ocrData.pickup_date);
+    const deliveryDate = parseOcrDate(ocrData.delivery_date);
 
     if (!pickupDate || !deliveryDate) {
-      return res.status(400).json({ error: 'Pickup and delivery dates are required' });
+      discardFile();
+      return {
+        status: 400,
+        body: {
+          error: 'Pickup and delivery dates are required',
+          extracted: {
+            pickup_date: ocrData.pickup_date || null,
+            delivery_date: ocrData.delivery_date || null
+          }
+        }
+      };
     }
 
     const invoiceFields = computeInvoiceWeekFields(pickupDate, deliveryDate);
     if (!invoiceFields) {
-      return res.status(400).json({ error: 'Invalid pickup_date or delivery_date' });
+      discardFile();
+      return { status: 400, body: { error: 'Invalid pickup_date or delivery_date' } };
+    }
+
+    const pickupCity = cleanPlace(ocrData.pickup_city);
+    const pickupState = cleanPlace(ocrData.pickup_state).toUpperCase();
+    const deliveryCity = cleanPlace(ocrData.delivery_city);
+    const deliveryState = cleanPlace(ocrData.delivery_state).toUpperCase();
+    if (!pickupCity || !pickupState || !deliveryCity || !deliveryState) {
+      needs_review = true;
+      if (!review_reason) review_reason = 'location_missing';
     }
 
     // Create load
@@ -126,10 +218,10 @@ router.post('/', upload.single('file'), async (req, res) => {
       delivery_date: deliveryDate,
       invoice_monday: invoiceFields.invoiceMonday,
       invoice_week_id: invoiceFields.invoiceWeekId,
-      pickup_city: ocrData.pickup_city || '',
-      pickup_state: ocrData.pickup_state || '',
-      delivery_city: ocrData.delivery_city || '',
-      delivery_state: ocrData.delivery_state || '',
+      pickup_city: pickupCity,
+      pickup_state: pickupState,
+      delivery_city: deliveryCity,
+      delivery_state: deliveryState,
       pdf_filename: filename,
       rate_confirmation_path: toUploadsRelativePath(filePath),
       cancelled: false,
@@ -137,14 +229,19 @@ router.post('/', upload.single('file'), async (req, res) => {
     });
 
     await load.save();
+    saved = true;
 
     // Check for date conflicts
-    await checkAndUpdateConflicts(
-      load._id,
-      load.pickup_date,
-      load.delivery_date,
-      load.driver_id
-    );
+    try {
+      await checkAndUpdateConflicts(
+        load._id,
+        load.pickup_date,
+        load.delivery_date,
+        load.driver_id
+      );
+    } catch (conflictError) {
+      console.error('Date conflict recalculation failed (upload):', conflictError);
+    }
 
     // Driver conflicts (informational only)
     try {
@@ -176,21 +273,28 @@ router.post('/', upload.single('file'), async (req, res) => {
       .populate('driver_conflict_ids', 'load_number pickup_date delivery_date')
       .populate('duplicate_conflict_ids', 'load_number pickup_date delivery_date');
 
-    res.status(201).json({
-      success: true,
-      load: populatedLoad,
-      message: 'PDF processed and load created successfully'
-    });
+    return {
+      status: 201,
+      body: {
+        success: true,
+        load: populatedLoad,
+        message: 'PDF processed and load created successfully'
+      }
+    };
+  } catch (error) {
+    if (!saved) discardFile();
+    throw error;
+  }
+}
 
+// Upload and process single PDF
+router.post('/', upload.single('file'), async (req, res) => {
+  try {
+    const result = await ingestRateConfirmationPdf(req.file);
+    return res.status(result.status).json(result.body);
   } catch (error) {
     console.error('Upload error:', error);
-    
-    // Clean up uploaded file on error
-    if (req.file && fs.existsSync(req.file.path)) {
-      fs.unlinkSync(req.file.path);
-    }
-
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       error: error.message
     });
@@ -198,4 +302,7 @@ router.post('/', upload.single('file'), async (req, res) => {
 });
 
 module.exports = router;
+module.exports.pdfUpload = upload;
+module.exports.officeStyleUpload = officeStyleUpload;
+module.exports.ingestRateConfirmationPdf = ingestRateConfirmationPdf;
 

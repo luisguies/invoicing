@@ -75,19 +75,27 @@ const loadSchema = new mongoose.Schema({
   },
   pickup_city: {
     type: String,
-    required: true
+    required: false,
+    default: '',
+    trim: true
   },
   pickup_state: {
     type: String,
-    required: true
+    required: false,
+    default: '',
+    trim: true
   },
   delivery_city: {
     type: String,
-    required: true
+    required: false,
+    default: '',
+    trim: true
   },
   delivery_state: {
     type: String,
-    required: true
+    required: false,
+    default: '',
+    trim: true
   },
   pdf_filename: {
     type: String,
@@ -580,15 +588,129 @@ const invoiceSchema = new mongoose.Schema({
   }
 });
 
+// Carrier-uploaded proof of payment, waiting for the office to confirm.
+const paymentSubmissionSchema = new mongoose.Schema({
+  invoice_id: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Invoice',
+    required: true,
+    index: true
+  },
+  carrier_id: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Carrier',
+    required: true,
+    index: true
+  },
+  submitted_by: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User'
+  },
+  carrier_name: {
+    type: String,
+    trim: true,
+    default: ''
+  },
+  invoice_number: {
+    type: String,
+    trim: true,
+    default: ''
+  },
+  amount: {
+    type: Number,
+    default: 0
+  },
+  file_path: {
+    type: String,
+    required: true
+  },
+  original_filename: {
+    type: String,
+    trim: true,
+    default: ''
+  },
+  mime_type: {
+    type: String,
+    trim: true,
+    default: ''
+  },
+  status: {
+    type: String,
+    enum: ['pending', 'confirmed', 'rejected'],
+    default: 'pending',
+    index: true
+  },
+  submitted_at: {
+    type: Date,
+    default: Date.now
+  },
+  reviewed_at: {
+    type: Date,
+    default: null
+  }
+});
+
+// Carrier portal users. Office staff keep using the shared LOGIN_PASSWORD.
+const userSchema = new mongoose.Schema({
+  username: {
+    type: String,
+    required: true,
+    unique: true,
+    trim: true,
+    lowercase: true
+  },
+  password_hash: {
+    type: String,
+    required: true,
+    select: false
+  },
+  role: {
+    type: String,
+    enum: ['carrier'],
+    default: 'carrier',
+    required: true
+  },
+  carrier_id: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Carrier',
+    required: true,
+    index: true
+  },
+  display_name: {
+    type: String,
+    trim: true,
+    default: ''
+  },
+  active: {
+    type: Boolean,
+    default: true
+  },
+  created_at: {
+    type: Date,
+    default: Date.now
+  },
+  updated_at: {
+    type: Date,
+    default: Date.now
+  }
+});
+
+userSchema.pre('save', function(next) {
+  this.updated_at = Date.now();
+  next();
+});
+
 // Create models
 const Load = mongoose.model('Load', loadSchema);
 const Carrier = mongoose.model('Carrier', carrierSchema);
 const Driver = mongoose.model('Driver', driverSchema);
 const InvoiceRule = mongoose.model('InvoiceRule', invoiceRuleSchema);
 const Invoice = mongoose.model('Invoice', invoiceSchema);
+const PaymentSubmission = mongoose.model('PaymentSubmission', paymentSubmissionSchema);
 const Dispatcher = mongoose.model('Dispatcher', dispatcherSchema);
 const Settings = mongoose.model('Settings', settingsSchema);
 const CarrierAlias = mongoose.model('CarrierAlias', carrierAliasSchema);
+const User = mongoose.model('User', userSchema);
 
 module.exports = {
   connectDB,
@@ -597,8 +719,10 @@ module.exports = {
   Driver,
   InvoiceRule,
   Invoice,
+  PaymentSubmission,
   Dispatcher,
   Settings,
-  CarrierAlias
+  CarrierAlias,
+  User
 };
 

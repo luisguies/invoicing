@@ -33,8 +33,10 @@ const api = axios.create({
 });
 
 // Auth API
-export const login = async (password) => {
-  const response = await api.post('/auth/login', { password });
+export const login = async (password, username) => {
+  const body = { password };
+  if (username && String(username).trim()) body.username = String(username).trim();
+  const response = await api.post('/auth/login', body);
   return response.data;
 };
 
@@ -67,8 +69,25 @@ export const getLoads = async (filters = {}) => {
   return response.data;
 };
 
-export const createLoad = async (loadData) => {
-  const response = await api.post('/loads', loadData);
+export const createLoad = async (loadData, rateConfirmationFile) => {
+  if (!rateConfirmationFile) {
+    const response = await api.post('/loads', loadData);
+    return response.data;
+  }
+
+  const formData = new FormData();
+  Object.entries(loadData).forEach(([key, value]) => {
+    if (value === undefined || value === null || value === '') return;
+    const encoded = value instanceof Date ? value.toISOString() : String(value);
+    formData.append(key, encoded);
+  });
+  formData.append('rate_confirmation', rateConfirmationFile);
+
+  const response = await api.post('/loads', formData, {
+    headers: {
+      'Content-Type': 'multipart/form-data'
+    }
+  });
   return response.data;
 };
 
@@ -106,6 +125,13 @@ export const getLoad = async (id) => {
 
 export const getLoadRateConfirmationUrl = (id) => {
   return `${API_URL}/loads/${id}/rate-confirmation`;
+};
+
+export const fetchLoadRateConfirmation = async (id) => {
+  const response = await api.get(`/loads/${id}/rate-confirmation`, {
+    responseType: 'blob'
+  });
+  return response.data;
 };
 
 export const updateLoad = async (id, data) => {
@@ -392,6 +418,104 @@ export const getSettings = async () => {
 
 export const updateSettings = async (settingsData) => {
   const response = await api.put('/settings', settingsData);
+  return response.data;
+};
+
+export const getCarrierUsers = async (carrierId) => {
+  const response = await api.get('/users', { params: { carrier_id: carrierId } });
+  return response.data;
+};
+
+export const createCarrierUser = async (userData) => {
+  const response = await api.post('/users', userData);
+  return response.data;
+};
+
+export const updateCarrierUser = async (id, userData) => {
+  const response = await api.patch(`/users/${id}`, userData);
+  return response.data;
+};
+
+export const deleteCarrierUser = async (id) => {
+  const response = await api.delete(`/users/${id}`);
+  return response.data;
+};
+
+export const getCarrierSummary = async () => {
+  const response = await api.get('/carrier-portal/summary');
+  return response.data;
+};
+
+export const getCarrierLoads = async (filters = {}) => {
+  const params = {};
+  if (filters.status && filters.status !== 'all') params.status = filters.status;
+  if (filters.q && String(filters.q).trim()) params.q = String(filters.q).trim();
+  if (filters.dateFrom) params.date_from = filters.dateFrom;
+  if (filters.dateTo) params.date_to = filters.dateTo;
+  const response = await api.get('/carrier-portal/loads', { params });
+  return response.data;
+};
+
+export const getCarrierInvoices = async (filters = {}) => {
+  const params = {};
+  if (filters.status && filters.status !== 'all') params.status = filters.status;
+  if (filters.dateFrom) params.date_from = filters.dateFrom;
+  if (filters.dateTo) params.date_to = filters.dateTo;
+  const response = await api.get('/carrier-portal/invoices', { params });
+  return response.data;
+};
+
+export const getCarrierPayments = async (filters = {}) => {
+  const params = {};
+  if (filters.status && filters.status !== 'all') params.status = filters.status;
+  if (filters.dateFrom) params.date_from = filters.dateFrom;
+  if (filters.dateTo) params.date_to = filters.dateTo;
+  const response = await api.get('/carrier-portal/payments', { params });
+  return response.data;
+};
+
+export const fetchCarrierInvoicePdf = async (id) => {
+  const response = await api.get(`/carrier-portal/invoices/${id}/pdf`, { responseType: 'blob' });
+  return response.data;
+};
+
+export const fetchCarrierRateConfirmation = async (id) => {
+  const response = await api.get(`/carrier-portal/loads/${id}/rate-confirmation`, { responseType: 'blob' });
+  return response.data;
+};
+
+export const submitCarrierPaymentProof = async (invoiceId, file) => {
+  const formData = new FormData();
+  formData.append('file', file);
+  const response = await api.post(`/carrier-portal/invoices/${invoiceId}/payment-proof`, formData, {
+    headers: { 'Content-Type': 'multipart/form-data' }
+  });
+  return response.data;
+};
+
+export const getPaymentSubmissions = async () => {
+  const response = await api.get('/invoices/payment-submissions');
+  return response.data;
+};
+
+export const fetchPaymentSubmissionFile = async (id) => {
+  const response = await api.get(`/invoices/payment-submissions/${id}/file`, { responseType: 'blob' });
+  const type = response.headers['content-type'] || response.data.type || '';
+  const blob = response.data.type === type
+    ? response.data
+    : new Blob([response.data], { type });
+  return { blob, type };
+};
+
+export const confirmPaymentSubmission = async (id, paidDate) => {
+  const response = await api.post(`/invoices/payment-submissions/${id}/confirm`, {
+    paid_date: paidDate
+  });
+  return response.data;
+};
+
+export const rejectPaymentSubmission = async (id) => {
+  const response = await api.post(`/invoices/payment-submissions/${id}/reject`);
   return response.data;
 };
 

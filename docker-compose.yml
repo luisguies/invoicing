@@ -1,19 +1,11 @@
 version: '3.8'
 
-services:
-  nginx:
-    image: nginx:1.27-alpine
-    container_name: invoicing-nginx
-    ports:
-      - "80:80"
-    volumes:
-      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
-    depends_on:
-      - nodejs-app
-    restart: unless-stopped
-    networks:
-      - invoicing-network
+# Traefik on the server discovers this app through the external Docker network.
+# Defaults match a standard Traefik setup (entrypoints web + websecure, cert resolver letsencrypt).
+# Override TRAEFIK_NETWORK, TRAEFIK_CERTRESOLVER, TRAEFIK_WEB_ENTRYPOINT, or TRAEFIK_WEBSECURE_ENTRYPOINT
+# in the .env file beside this compose file if the server uses different names.
 
+services:
   mongodb:
     image: mongo:7
     container_name: invoicing-mongodb
@@ -29,9 +21,6 @@ services:
       context: .
       dockerfile: Dockerfile.nodejs
     container_name: invoicing-nodejs
-    ports:
-      - "3000:3000"  # Frontend
-      - "5000:5000"  # Backend
     volumes:
       - ./nodejs:/app
       - ./uploads:/app/uploads
@@ -46,14 +35,66 @@ services:
       - PYTHON_SERVICE_URL=http://python-scripts:8000
       - OPENAI_API_KEY=${OPENAI_API_KEY}
       - LOGIN_PASSWORD=${LOGIN_PASSWORD}
+      - OPENCLAW_AGENT_TOKEN=${OPENCLAW_AGENT_TOKEN}
       - DANGEROUSLY_DISABLE_HOST_CHECK=true
-      - WDS_SOCKET_HOST=localhost
-      - WDS_SOCKET_PORT=80
+      - WDS_SOCKET_PORT=0
+      - INVOICE_HOST=${INVOICE_HOST:-invoice.spotrans.com}
+      - CARRIER_HOST=${CARRIER_HOST:-carriers.spotrans.com}
     depends_on:
       - mongodb
     restart: unless-stopped
     networks:
       - invoicing-network
+      - traefik
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=${TRAEFIK_NETWORK:-traefik}
+
+      - traefik.http.middlewares.spo-https-redirect.redirectscheme.scheme=https
+      - traefik.http.middlewares.spo-https-redirect.redirectscheme.permanent=true
+
+      - traefik.http.services.spo-invoice-frontend.loadbalancer.server.port=3000
+      - traefik.http.services.spo-invoice-api.loadbalancer.server.port=5000
+      - traefik.http.services.spo-invoice-api.loadbalancer.serversTransport=spo-long
+      - traefik.http.serversTransports.spo-long.forwardingTimeouts.dialTimeout=30s
+      - traefik.http.serversTransports.spo-long.forwardingTimeouts.responseHeaderTimeout=300s
+      - traefik.http.serversTransports.spo-long.forwardingTimeouts.idleConnTimeout=300s
+
+      # invoice.spotrans.com — office app
+      - "traefik.http.routers.spo-invoice-web.rule=Host(`${INVOICE_HOST:-invoice.spotrans.com}`)"
+      - traefik.http.routers.spo-invoice-web.entrypoints=${TRAEFIK_WEB_ENTRYPOINT:-web}
+      - traefik.http.routers.spo-invoice-web.middlewares=spo-https-redirect
+      - traefik.http.routers.spo-invoice-web.service=spo-invoice-frontend
+      - "traefik.http.routers.spo-invoice.rule=Host(`${INVOICE_HOST:-invoice.spotrans.com}`)"
+      - traefik.http.routers.spo-invoice.entrypoints=${TRAEFIK_WEBSECURE_ENTRYPOINT:-websecure}
+      - traefik.http.routers.spo-invoice.tls=true
+      - traefik.http.routers.spo-invoice.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}
+      - traefik.http.routers.spo-invoice.service=spo-invoice-frontend
+      - traefik.http.routers.spo-invoice.priority=1
+      - "traefik.http.routers.spo-invoice-api.rule=Host(`${INVOICE_HOST:-invoice.spotrans.com}`) && PathPrefix(`/api`)"
+      - traefik.http.routers.spo-invoice-api.entrypoints=${TRAEFIK_WEBSECURE_ENTRYPOINT:-websecure}
+      - traefik.http.routers.spo-invoice-api.tls=true
+      - traefik.http.routers.spo-invoice-api.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}
+      - traefik.http.routers.spo-invoice-api.service=spo-invoice-api
+      - traefik.http.routers.spo-invoice-api.priority=100
+
+      # carriers.spotrans.com — carrier login and portal
+      - "traefik.http.routers.spo-carriers-web.rule=Host(`${CARRIER_HOST:-carriers.spotrans.com}`)"
+      - traefik.http.routers.spo-carriers-web.entrypoints=${TRAEFIK_WEB_ENTRYPOINT:-web}
+      - traefik.http.routers.spo-carriers-web.middlewares=spo-https-redirect
+      - traefik.http.routers.spo-carriers-web.service=spo-invoice-frontend
+      - "traefik.http.routers.spo-carriers.rule=Host(`${CARRIER_HOST:-carriers.spotrans.com}`)"
+      - traefik.http.routers.spo-carriers.entrypoints=${TRAEFIK_WEBSECURE_ENTRYPOINT:-websecure}
+      - traefik.http.routers.spo-carriers.tls=true
+      - traefik.http.routers.spo-carriers.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}
+      - traefik.http.routers.spo-carriers.service=spo-invoice-frontend
+      - traefik.http.routers.spo-carriers.priority=1
+      - "traefik.http.routers.spo-carriers-api.rule=Host(`${CARRIER_HOST:-carriers.spotrans.com}`) && PathPrefix(`/api`)"
+      - traefik.http.routers.spo-carriers-api.entrypoints=${TRAEFIK_WEBSECURE_ENTRYPOINT:-websecure}
+      - traefik.http.routers.spo-carriers-api.tls=true
+      - traefik.http.routers.spo-carriers-api.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}
+      - traefik.http.routers.spo-carriers-api.service=spo-invoice-api
+      - traefik.http.routers.spo-carriers-api.priority=100
 
   python-scripts:
     build:
@@ -79,4 +120,6 @@ services:
 networks:
   invoicing-network:
     driver: bridge
-
+  traefik:
+    external: true
+    name: ${TRAEFIK_NETWORK:-traefik}

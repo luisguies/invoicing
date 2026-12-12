@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { getInvoices, downloadInvoicePDF, getInvoice, deleteInvoice, getInvoicePDFUrl, markInvoiceAsPaid } from '../services/api';
+import React, { useState, useEffect, useRef } from 'react';
+import { getInvoices, downloadInvoicePDF, getInvoice, deleteInvoice, getInvoicePDFUrl, markInvoiceAsPaid, getPaymentSubmissions, fetchPaymentSubmissionFile, confirmPaymentSubmission, rejectPaymentSubmission } from '../services/api';
 import { formatDate } from '../utils/dateUtils';
 import PDFViewer from '../components/PDFViewer';
 import './PrintPage.css';
@@ -67,6 +67,33 @@ const toMoney = (value) => {
   return Math.round((parsed + Number.EPSILON) * 100) / 100;
 };
 
+const formatMoney = (value) => `$${toMoney(value).toFixed(2)}`;
+
+const formatSubmittedAt = (value) => {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit'
+  });
+};
+
+async function readBlobError(error, fallback) {
+  const data = error?.response?.data;
+  if (data instanceof Blob) {
+    try {
+      const parsed = JSON.parse(await data.text());
+      if (parsed?.error) return parsed.error;
+    } catch (parseError) {
+      return fallback;
+    }
+  }
+  return data?.error || error?.message || fallback;
+}
+
 const PrintPage = () => {
   const [invoices, setInvoices] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -83,6 +110,34 @@ const PrintPage = () => {
   const [paidDate, setPaidDate] = useState(getTodayDateInput());
   const [paymentType, setPaymentType] = useState('full');
   const [partialAmount, setPartialAmount] = useState('');
+  const [paymentNotices, setPaymentNotices] = useState([]);
+  const [noticeVersion, setNoticeVersion] = useState(0);
+  const [paymentNotice, setPaymentNotice] = useState(null);
+  const [proofPreview, setProofPreview] = useState(null);
+  const [proofLoading, setProofLoading] = useState(false);
+  const [proofError, setProofError] = useState('');
+  const [reviewingPayment, setReviewingPayment] = useState(false);
+  const proofUrlRef = useRef(null);
+  const proofRequestRef = useRef(0);
+
+  const replaceProofPreview = (blob, type) => {
+    if (proofUrlRef.current) {
+      window.URL.revokeObjectURL(proofUrlRef.current);
+      proofUrlRef.current = null;
+    }
+    if (!blob) {
+      setProofPreview(null);
+      return;
+    }
+    const url = window.URL.createObjectURL(blob);
+    proofUrlRef.current = url;
+    const normalized = (type || blob.type || '').toLowerCase();
+    setProofPreview({
+      url,
+      isPdf: normalized.includes('pdf'),
+      isImage: normalized.startsWith('image/')
+    });
+  };
 
   const loadInvoices = async (filters = {}) => {
     setLoading(true);
@@ -98,6 +153,30 @@ const PrintPage = () => {
 
   useEffect(() => {
     loadInvoices();
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadNotices = async () => {
+      try {
+        const data = await getPaymentSubmissions();
+        if (!cancelled) setPaymentNotices(Array.isArray(data) ? data : []);
+      } catch (error) {
+        console.error('Failed to load payment notifications:', error);
+      }
+    };
+    loadNotices();
+    const timer = setInterval(loadNotices, 30000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [noticeVersion]);
+
+  useEffect(() => {
+    return () => {
+      if (proofUrlRef.current) window.URL.revokeObjectURL(proofUrlRef.current);
+    };
   }, []);
 
   const handleSearch = () => {
@@ -253,6 +332,76 @@ const PrintPage = () => {
     }
   };
 
+  const closePaymentNotice = (force = false) => {
+    if (!force && reviewingPayment) return;
+    proofRequestRef.current += 1;
+    setPaymentNotice(null);
+    replaceProofPreview(null);
+    setProofError('');
+    setProofLoading(false);
+  };
+
+  const openPaymentNotice = async (notice) => {
+    const request = ++proofRequestRef.current;
+    setPaymentNotice(notice);
+    replaceProofPreview(null);
+    setProofError('');
+    setProofLoading(true);
+    try {
+      const file = await fetchPaymentSubmissionFile(notice._id);
+      if (request !== proofRequestRef.current) return;
+      replaceProofPreview(file.blob, file.type);
+    } catch (error) {
+      if (request !== proofRequestRef.current) return;
+      setProofError(await readBlobError(error, 'Failed to load the payment proof.'));
+    } finally {
+      if (request === proofRequestRef.current) setProofLoading(false);
+    }
+  };
+
+  const handleConfirmPaymentNotice = async () => {
+    if (!paymentNotice) return;
+    setReviewingPayment(true);
+    try {
+      const now = new Date();
+      const paidDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      const updatedInvoice = await confirmPaymentSubmission(paymentNotice._id, paidDate);
+      setInvoices((prev) => prev.map((invoice) => (
+        String(invoice._id) === String(updatedInvoice._id) ? updatedInvoice : invoice
+      )));
+      setPaymentNotices((prev) => prev.filter((notice) => notice._id !== paymentNotice._id));
+      closePaymentNotice(true);
+    } catch (error) {
+      const message = await readBlobError(error, 'Failed to confirm payment.');
+      if (error?.response?.status === 404) {
+        setPaymentNotices((prev) => prev.filter((notice) => notice._id !== paymentNotice._id));
+        closePaymentNotice(true);
+      }
+      alert(message);
+    } finally {
+      setReviewingPayment(false);
+    }
+  };
+
+  const handleRejectPaymentNotice = async () => {
+    if (!paymentNotice) return;
+    setReviewingPayment(true);
+    try {
+      await rejectPaymentSubmission(paymentNotice._id);
+      setPaymentNotices((prev) => prev.filter((notice) => notice._id !== paymentNotice._id));
+      closePaymentNotice(true);
+    } catch (error) {
+      const message = await readBlobError(error, 'Failed to reject payment.');
+      if (error?.response?.status === 404) {
+        setPaymentNotices((prev) => prev.filter((notice) => notice._id !== paymentNotice._id));
+        closePaymentNotice(true);
+      }
+      alert(message);
+    } finally {
+      setReviewingPayment(false);
+    }
+  };
+
   const handleView = async (invoiceId) => {
     try {
       const invoice = await getInvoice(invoiceId);
@@ -338,10 +487,6 @@ const PrintPage = () => {
     }));
   };
 
-  if (loading) {
-    return <div className="loading">Loading invoices...</div>;
-  }
-
   return (
     <div className="print-page">
       <div className="page-header">
@@ -353,12 +498,38 @@ const PrintPage = () => {
             if (dateFrom) filters.dateFrom = dateFrom;
             if (dateTo) filters.dateTo = dateTo;
             loadInvoices(filters);
+            setNoticeVersion((version) => version + 1);
           }}
           className="refresh-btn"
         >
           Refresh
         </button>
       </div>
+
+      {paymentNotices.length > 0 && (
+        <section className="payment-notices" aria-label="Payment notifications">
+          <h3>
+            Payment notifications
+            <span className="payment-notice-count">{paymentNotices.length}</span>
+          </h3>
+          <div className="payment-notice-list">
+            {paymentNotices.map((notice) => (
+              <button
+                key={notice._id}
+                type="button"
+                className="payment-notice"
+                onClick={() => openPaymentNotice(notice)}
+              >
+                <span className="payment-notice-title">{notice.carrier_name} submitted a payment</span>
+                <span className="payment-notice-meta">
+                  Invoice {notice.invoice_number} · {formatMoney(notice.amount)}
+                  {notice.submitted_at ? ` · ${formatSubmittedAt(notice.submitted_at)}` : ''}
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       <div className="invoice-search-bar">
         <input
@@ -385,7 +556,9 @@ const PrintPage = () => {
         <button onClick={handleSearch} className="search-btn">Search</button>
       </div>
 
-      {invoices.length === 0 ? (
+      {loading ? (
+        <div className="loading">Loading invoices...</div>
+      ) : invoices.length === 0 ? (
         <div className="no-invoices">
           <p>No invoices found.</p>
           <p>Generate invoices from Loads, or upload old invoices from Upload Old Invoices.</p>
@@ -591,9 +764,76 @@ const PrintPage = () => {
           </div>
         </div>
       )}
+
+      {paymentNotice && (
+        <PaymentReviewModal
+          notice={paymentNotice}
+          preview={proofPreview}
+          loading={proofLoading}
+          error={proofError}
+          busy={reviewingPayment}
+          onClose={() => closePaymentNotice(false)}
+          onConfirm={handleConfirmPaymentNotice}
+          onReject={handleRejectPaymentNotice}
+        />
+      )}
     </div>
   );
 };
 
 export default PrintPage;
+
+function PaymentReviewModal({ notice, preview, loading, error, busy, onClose, onConfirm, onReject }) {
+  return (
+    <div className="payment-review-overlay" role="presentation" onClick={onClose}>
+      <div
+        className="payment-review-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="payment-review-title"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="payment-review-preview">
+          {loading && <p className="payment-review-status">Loading proof...</p>}
+          {!loading && error && <p className="payment-review-error">{error}</p>}
+          {!loading && preview?.isImage && (
+            <img src={preview.url} alt={`Proof of payment from ${notice.carrier_name}`} />
+          )}
+          {!loading && preview?.isPdf && (
+            <iframe src={preview.url} title={`Proof of payment from ${notice.carrier_name}`} />
+          )}
+          {!loading && preview && !preview.isImage && !preview.isPdf && (
+            <p className="payment-review-status">
+              This file can’t be previewed here.{' '}
+              <a href={preview.url} target="_blank" rel="noreferrer">Open proof</a>
+            </p>
+          )}
+        </div>
+        <div className="payment-review-details">
+          <h3 id="payment-review-title">Confirm payment</h3>
+          <p>{notice.carrier_name} submitted proof of payment.</p>
+          <p>Invoice <strong>{notice.invoice_number}</strong></p>
+          <div className="paid-modal-amounts">
+            <p>Invoice amount: <strong>{formatMoney(notice.amount)}</strong></p>
+            {toMoney(notice.remaining) !== toMoney(notice.amount) && (
+              <p>Remaining: <strong>{formatMoney(notice.remaining)}</strong></p>
+            )}
+          </div>
+          <p>Confirming marks this invoice paid in full.</p>
+          <div className="paid-modal-actions">
+            <button type="button" className="proof-close-btn" onClick={onClose} disabled={busy}>
+              Close
+            </button>
+            <button type="button" className="paid-modal-cancel-btn" onClick={onReject} disabled={busy}>
+              {busy ? 'Saving...' : 'Reject'}
+            </button>
+            <button type="button" className="paid-modal-save-btn" onClick={onConfirm} disabled={busy || loading || Boolean(error) || !preview}>
+              {busy ? 'Saving...' : 'Confirm payment'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
 

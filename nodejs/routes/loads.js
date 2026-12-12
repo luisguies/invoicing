@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const fs = require('fs');
 const path = require('path');
+const multer = require('multer');
 const { Load } = require('../db/database');
 const { checkAndUpdateConflicts, removeFromConflictLists } = require('../services/loadConflictService');
 const { recalculateDriverConflictsForDriver, checkAndUpdateDriverConflictsForLoad } = require('../services/driverConflictService');
@@ -18,6 +19,10 @@ function safeLower(s) {
 function deriveRateConfirmationPath(loadData) {
   const explicitPath = (loadData?.rate_confirmation_path || '').toString().trim();
   return explicitPath ? explicitPath.replace(/\\/g, '/') : null;
+}
+
+function coerceBoolean(value) {
+  return value === true || value === 'true' || value === 1 || value === '1';
 }
 
 function normalizeLoadPayload(loadData = {}) {
@@ -39,6 +44,56 @@ function toAbsoluteRateConfirmationPath(rateConfirmationPath) {
   if (normalized.includes('..')) return null;
   if (!normalized.startsWith('uploads/')) return null;
   return path.join('/app', normalized);
+}
+
+const RATE_CONFIRMATION_DIR = '/app/uploads';
+
+const rateConfirmationStorage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    if (!fs.existsSync(RATE_CONFIRMATION_DIR)) {
+      fs.mkdirSync(RATE_CONFIRMATION_DIR, { recursive: true });
+    }
+    cb(null, RATE_CONFIRMATION_DIR);
+  },
+  filename: (req, file, cb) => {
+    const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
+    cb(null, `${uniqueSuffix}.pdf`);
+  }
+});
+
+const rateConfirmationUpload = multer({
+  storage: rateConfirmationStorage,
+  fileFilter: (req, file, cb) => {
+    const extension = path.extname(file.originalname || '').toLowerCase();
+    if (file.mimetype === 'application/pdf' || extension === '.pdf') {
+      cb(null, true);
+    } else {
+      cb(new Error('Rate confirmation must be a PDF'));
+    }
+  },
+  limits: { fileSize: 10 * 1024 * 1024 }
+});
+
+function optionalRateConfirmationUpload(req, res, next) {
+  const contentType = req.headers['content-type'] || '';
+  if (!contentType.includes('multipart/form-data')) return next();
+  rateConfirmationUpload.single('rate_confirmation')(req, res, (err) => {
+    if (!err) return next();
+    const message = err.code === 'LIMIT_FILE_SIZE'
+      ? 'Rate confirmation must be 10MB or smaller'
+      : (err.message || 'Failed to upload rate confirmation');
+    return res.status(400).json({ error: message });
+  });
+}
+
+function removeUploadedFile(filePath) {
+  if (!filePath) return;
+  fs.unlink(filePath, () => {});
+}
+
+function emptyIdToNull(value) {
+  if (value === '' || value === 'null' || value === 'undefined') return null;
+  return value;
 }
 
 function compareCarrierGroups(a, b) {
@@ -388,11 +443,33 @@ router.get('/:id/conflicts', async (req, res) => {
   }
 });
 
-// Create new load
-router.post('/', async (req, res) => {
+// Create new load. An optional PDF (field name rate_confirmation) is stored and linked for viewing.
+router.post('/', optionalRateConfirmationUpload, async (req, res) => {
+  let uploadedFilePath = null;
   try {
     const loadData = normalizeLoadPayload(req.body);
-    loadData.rate_confirmation_path = deriveRateConfirmationPath(loadData);
+    loadData.carrier_id = emptyIdToNull(loadData.carrier_id);
+    loadData.driver_id = emptyIdToNull(loadData.driver_id);
+    ['cancelled', 'confirmed', 'needs_review'].forEach((key) => {
+      if (Object.prototype.hasOwnProperty.call(loadData, key)) {
+        loadData[key] = coerceBoolean(loadData[key]);
+      }
+    });
+    if (loadData.review_reason === '' || loadData.review_reason === 'null') {
+      loadData.review_reason = null;
+    }
+
+    if (req.file) {
+      uploadedFilePath = req.file.path;
+      const storedName = path.basename(req.file.filename || req.file.path);
+      loadData.rate_confirmation_path = `uploads/${storedName}`;
+      const originalName = path.basename(req.file.originalname || '').replace(/[\\/]/g, '').trim();
+      if (!String(loadData.pdf_filename || '').trim() && originalName) {
+        loadData.pdf_filename = originalName;
+      }
+    } else {
+      loadData.rate_confirmation_path = deriveRateConfirmationPath(loadData);
+    }
 
     // Auto-assign invoice fields if we have both dates.
     if (loadData?.pickup_date && loadData?.delivery_date) {
@@ -456,6 +533,7 @@ router.post('/', async (req, res) => {
 
     res.status(201).json(populatedLoad);
   } catch (error) {
+    removeUploadedFile(uploadedFilePath);
     res.status(500).json({ error: error.message });
   }
 });

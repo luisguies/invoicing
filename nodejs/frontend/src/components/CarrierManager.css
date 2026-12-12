@@ -108,6 +108,125 @@
   gap: 10px;
 }
 
+.carrier-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.users-btn {
+  padding: 6px 12px;
+  background: #3498db;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.users-btn:hover {
+  background: #2980b9;
+}
+
+.carrier-users-panel {
+  background: white;
+  border: 1px solid #ddd;
+  border-top: none;
+  border-radius: 0 0 4px 4px;
+  padding: 14px 15px 16px;
+}
+
+.carrier-users-panel h4 {
+  margin: 0 0 6px;
+}
+
+.carrier-user-create,
+.carrier-user-reset,
+.carrier-user-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.carrier-user-create input,
+.carrier-user-reset input {
+  padding: 8px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  min-width: 160px;
+}
+
+.carrier-user-create button,
+.carrier-user-reset button,
+.carrier-user-actions button {
+  padding: 8px 12px;
+  border: none;
+  border-radius: 4px;
+  background: #28a745;
+  color: white;
+  cursor: pointer;
+}
+
+.carrier-user-actions button,
+.carrier-user-reset button[type="button"] {
+  background: #6c757d;
+}
+
+.carrier-users-list {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.carrier-users-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding-top: 10px;
+  border-top: 1px solid #eee;
+}
+
+.carrier-users-list li.inactive {
+  opacity: 0.75;
+}
+
+.carrier-user-identity {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.user-status {
+  font-size: 0.75rem;
+  font-weight: 600;
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+
+.user-status.active {
+  background: #d1e7dd;
+  color: #0f5132;
+}
+
+.user-status.disabled {
+  background: #e2e3e5;
+  color: #41464b;
+}
+
+.carrier-users-error {
+  margin-top: 10px;
+  padding: 8px 10px;
+  background: #f8d7da;
+  color: #842029;
+  border-radius: 4px;
+}
+
 .carrier-item {
   display: flex;
   justify-content: space-between;
@@ -135,6 +254,8 @@
 .carrier-actions {
   display: flex;
   gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .edit-btn {

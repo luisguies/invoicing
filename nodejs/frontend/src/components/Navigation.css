@@ -27,6 +27,11 @@
   white-space: nowrap;
 }
 
+.nav-title.carrier-title {
+  white-space: normal;
+  max-width: 320px;
+}
+
 .nav-toggle {
   display: none;
   flex-direction: column;

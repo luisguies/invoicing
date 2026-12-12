@@ -3,10 +3,34 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { logout } from '../services/api';
 import './Navigation.css';
 
-const Navigation = () => {
+const STAFF_LINKS = [
+  { to: '/upload', label: 'Upload', active: (pathname) => pathname === '/upload' },
+  { to: '/list', label: 'Loads', active: (pathname) => pathname === '/list' },
+  { to: '/loads/new', label: 'Create Load', active: (pathname) => pathname === '/loads/new' },
+  { to: '/print', label: 'Invoices', active: (pathname) => pathname.startsWith('/print') },
+  { to: '/upload-old-invoices', label: 'Upload Old Invoices', active: (pathname) => pathname === '/upload-old-invoices' },
+  { to: '/invoiced-loads', label: 'Invoiced Loads', active: (pathname) => pathname === '/invoiced-loads' },
+  { to: '/calendar', label: 'Calendar', active: (pathname) => pathname === '/calendar' },
+  { to: '/company-load-log', label: 'Company Load Log', active: (pathname) => pathname === '/company-load-log' },
+  { to: '/sub-dispatcher-report', label: 'Sub-dispatcher Report', active: (pathname) => pathname === '/sub-dispatcher-report' },
+  { to: '/driver-board', label: 'Driver board', active: (pathname) => pathname === '/driver-board' },
+  { to: '/tools/load-invoice-creator', label: 'Load Invoice Creator', active: (pathname) => pathname === '/tools/load-invoice-creator' },
+  { to: '/settings', label: 'Settings', active: (pathname) => pathname.startsWith('/settings') }
+];
+
+const CARRIER_LINKS = [
+  { to: '/dashboard', label: 'Dashboard', active: (pathname) => pathname === '/dashboard' },
+  { to: '/my-invoices', label: 'Invoices', active: (pathname) => pathname === '/my-invoices' },
+  { to: '/my-payments', label: 'Payments', active: (pathname) => pathname === '/my-payments' },
+  { to: '/my-loads', label: 'Loads', active: (pathname) => pathname === '/my-loads' }
+];
+
+const Navigation = ({ account }) => {
   const location = useLocation();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
+  const isCarrier = account?.role === 'carrier';
+  const links = isCarrier ? CARRIER_LINKS : STAFF_LINKS;
 
   useEffect(() => {
     setMenuOpen(false);
@@ -16,7 +40,7 @@ const Navigation = () => {
     try {
       await logout();
       navigate('/');
-      window.location.reload(); // Force reload to clear state
+      window.location.reload();
     } catch (error) {
       console.error('Logout failed:', error);
     }
@@ -29,7 +53,9 @@ const Navigation = () => {
   return (
     <nav className="navigation">
       <div className="nav-container">
-        <h1 className="nav-title">Invoicing System</h1>
+        <h1 className={`nav-title${isCarrier ? ' carrier-title' : ''}`}>
+          {isCarrier ? (account.carrierName || 'Carrier Portal') : 'Invoicing System'}
+        </h1>
         <button
           className="nav-toggle"
           onClick={() => setMenuOpen((prevOpen) => !prevOpen)}
@@ -43,91 +69,17 @@ const Navigation = () => {
           <span className="nav-toggle-line"></span>
         </button>
         <div id="navigation-links" className={`nav-links ${menuOpen ? 'open' : ''}`}>
-          <Link 
-            to="/upload" 
-            className={location.pathname.startsWith('/upload') ? 'active' : ''}
-            onClick={closeMenu}
-          >
-            Upload
-          </Link>
-          <Link 
-            to="/list" 
-            className={location.pathname === '/list' ? 'active' : ''}
-            onClick={closeMenu}
-          >
-            Loads
-          </Link>
-          <Link
-            to="/loads/new"
-            className={location.pathname === '/loads/new' ? 'active' : ''}
-            onClick={closeMenu}
-          >
-            Create Load
-          </Link>
-          <Link 
-            to="/print" 
-            className={location.pathname.startsWith('/print') ? 'active' : ''}
-            onClick={closeMenu}
-          >
-            Invoices
-          </Link>
-          <Link
-            to="/upload-old-invoices"
-            className={location.pathname === '/upload-old-invoices' ? 'active' : ''}
-            onClick={closeMenu}
-          >
-            Upload Old Invoices
-          </Link>
-          <Link
-            to="/invoiced-loads"
-            className={location.pathname === '/invoiced-loads' ? 'active' : ''}
-            onClick={closeMenu}
-          >
-            Invoiced Loads
-          </Link>
-          <Link
-            to="/calendar"
-            className={location.pathname === '/calendar' ? 'active' : ''}
-            onClick={closeMenu}
-          >
-            Calendar
-          </Link>
-          <Link
-            to="/company-load-log"
-            className={location.pathname === '/company-load-log' ? 'active' : ''}
-            onClick={closeMenu}
-          >
-            Company Load Log
-          </Link>
-          <Link
-            to="/sub-dispatcher-report"
-            className={location.pathname === '/sub-dispatcher-report' ? 'active' : ''}
-            onClick={closeMenu}
-          >
-            Sub-dispatcher Report
-          </Link>
-          <Link
-            to="/driver-board"
-            className={location.pathname === '/driver-board' ? 'active' : ''}
-            onClick={closeMenu}
-          >
-            Driver board
-          </Link>
-          <Link
-            to="/tools/load-invoice-creator"
-            className={location.pathname === '/tools/load-invoice-creator' ? 'active' : ''}
-            onClick={closeMenu}
-          >
-            Load Invoice Creator
-          </Link>
-          <Link 
-            to="/settings" 
-            className={location.pathname.startsWith('/settings') ? 'active' : ''}
-            onClick={closeMenu}
-          >
-            Settings
-          </Link>
-          <button onClick={handleLogout} className="logout-btn">
+          {links.map((link) => (
+            <Link
+              key={link.to}
+              to={link.to}
+              className={link.active(location.pathname) ? 'active' : ''}
+              onClick={closeMenu}
+            >
+              {link.label}
+            </Link>
+          ))}
+          <button onClick={handleLogout} className="logout-btn" type="button">
             Logout
           </button>
         </div>

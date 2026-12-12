@@ -32,7 +32,6 @@ EXPOSE 3000 5000
 # Set environment variables for React dev server
 # Note: PORT is set in the npm script, not here, to avoid conflicts
 ENV HOST=0.0.0.0
-ENV WDS_SOCKET_HOST=0.0.0.0
 ENV BROWSER=none
 
 # Start both frontend and backend

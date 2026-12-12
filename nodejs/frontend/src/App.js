@@ -14,20 +14,34 @@ import CalendarPage from './pages/CalendarPage';
 import CompanyLoadLogPage from './pages/CompanyLoadLogPage';
 import SubDispatcherReportPage from './pages/SubDispatcherReportPage';
 import DriverBoardPage from './pages/DriverBoardPage';
+import CarrierPortalPage from './pages/CarrierPortalPage';
 import { checkAuth } from './services/api';
+import { getSite } from './utils/site';
 import './App.css';
 
+function normalizeAuth(result) {
+  if (!result || (!result.authenticated && !result.success)) return null;
+  return {
+    authenticated: true,
+    role: result.role === 'carrier' ? 'carrier' : 'staff',
+    username: result.username || '',
+    displayName: result.displayName || result.username || '',
+    carrierId: result.carrierId || '',
+    carrierName: result.carrierName || ''
+  };
+}
+
 function App() {
-  const [isAuthenticated, setIsAuthenticated] = useState(null);
+  const [auth, setAuth] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const verifyAuth = async () => {
       try {
         const result = await checkAuth();
-        setIsAuthenticated(result.authenticated);
+        setAuth(normalizeAuth(result));
       } catch (error) {
-        setIsAuthenticated(false);
+        setAuth(null);
       } finally {
         setLoading(false);
       }
@@ -39,33 +53,50 @@ function App() {
     return <div className="loading-screen">Loading...</div>;
   }
 
+  const site = getSite();
+  const isCarrierSite = site === 'carrier';
+  const signedIn = isCarrierSite
+    ? auth?.role === 'carrier'
+    : Boolean(auth && auth.role !== 'carrier');
+
   return (
     <Router>
       <div className="App">
-        {isAuthenticated ? (
+        {signedIn ? (
           <>
-            <Navigation />
+            <Navigation account={auth} />
             <main className="main-content">
-              <Routes>
-                <Route path="/" element={<Navigate to="/upload" replace />} />
-                <Route path="/upload" element={<UploadPage />} />
-                <Route path="/upload-old-invoices" element={<UploadOldInvoicesPage />} />
-                <Route path="/list" element={<ListPage />} />
-                <Route path="/loads/new" element={<CreateLoadPage />} />
-                <Route path="/tools/load-invoice-creator" element={<LoadInvoiceCreatorPage />} />
-                <Route path="/invoiced-loads" element={<InvoicedLoadsPage />} />
-                <Route path="/calendar" element={<CalendarPage />} />
-                <Route path="/company-load-log" element={<CompanyLoadLogPage />} />
-                <Route path="/sub-dispatcher-report" element={<SubDispatcherReportPage />} />
-                <Route path="/driver-board" element={<DriverBoardPage />} />
-                <Route path="/print" element={<PrintPage />} />
-                <Route path="/settings" element={<SettingsPage />} />
-              </Routes>
+              {isCarrierSite ? (
+                <Routes>
+                  <Route path="/" element={<Navigate to="/dashboard" replace />} />
+                  <Route path="/dashboard" element={<CarrierPortalPage />} />
+                  <Route path="/my-invoices" element={<CarrierPortalPage />} />
+                  <Route path="/my-payments" element={<CarrierPortalPage />} />
+                  <Route path="/my-loads" element={<CarrierPortalPage />} />
+                  <Route path="*" element={<Navigate to="/dashboard" replace />} />
+                </Routes>
+              ) : (
+                <Routes>
+                  <Route path="/" element={<Navigate to="/upload" replace />} />
+                  <Route path="/upload" element={<UploadPage />} />
+                  <Route path="/upload-old-invoices" element={<UploadOldInvoicesPage />} />
+                  <Route path="/list" element={<ListPage />} />
+                  <Route path="/loads/new" element={<CreateLoadPage />} />
+                  <Route path="/tools/load-invoice-creator" element={<LoadInvoiceCreatorPage />} />
+                  <Route path="/invoiced-loads" element={<InvoicedLoadsPage />} />
+                  <Route path="/calendar" element={<CalendarPage />} />
+                  <Route path="/company-load-log" element={<CompanyLoadLogPage />} />
+                  <Route path="/sub-dispatcher-report" element={<SubDispatcherReportPage />} />
+                  <Route path="/driver-board" element={<DriverBoardPage />} />
+                  <Route path="/print" element={<PrintPage />} />
+                  <Route path="/settings" element={<SettingsPage />} />
+                </Routes>
+              )}
             </main>
           </>
         ) : (
           <Routes>
-            <Route path="*" element={<LoginPage onLogin={() => setIsAuthenticated(true)} />} />
+            <Route path="*" element={<LoginPage onLogin={(result) => setAuth(normalizeAuth(result))} />} />
           </Routes>
         )}
       </div>
@@ -74,4 +105,3 @@ function App() {
 }
 
 export default App;
-

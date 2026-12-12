@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { Carrier, Driver } = require('../db/database');
+const { Carrier, Driver, User } = require('../db/database');
 
 function optionalTrim(v) {
   if (v === undefined || v === null || String(v).trim() === '') return undefined;
@@ -129,6 +129,8 @@ router.delete('/:id', async (req, res) => {
     if (!carrier) {
       return res.status(404).json({ error: 'Carrier not found' });
     }
+
+    await User.deleteMany({ carrier_id: carrier._id });
 
     // Remove carrier reference from drivers
     await Driver.updateMany(
