@@ -14,10 +14,13 @@ const SettingsPage = () => {
       cityStateZip: '',
       phone: ''
     },
-    hideInvoicedLoads: false
+    hideInvoicedLoads: false,
+    driverLocationApiKey: ''
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [showLocationKey, setShowLocationKey] = useState(false);
+  const [copiedLocationKey, setCopiedLocationKey] = useState(false);
 
   useEffect(() => {
     loadSettings();
@@ -33,7 +36,8 @@ const SettingsPage = () => {
           cityStateZip: '',
           phone: ''
         },
-        hideInvoicedLoads: data.hideInvoicedLoads !== undefined ? data.hideInvoicedLoads : false
+        hideInvoicedLoads: data.hideInvoicedLoads !== undefined ? data.hideInvoicedLoads : false,
+        driverLocationApiKey: data.driverLocationApiKey || ''
       });
     } catch (error) {
       console.error('Failed to load settings:', error);
@@ -45,12 +49,36 @@ const SettingsPage = () => {
   const handleSaveSettings = async () => {
     setSaving(true);
     try {
-      await updateSettings(settings);
+      const saved = await updateSettings(settings);
+      setSettings((current) => ({
+        ...current,
+        driverLocationApiKey: saved.driverLocationApiKey || current.driverLocationApiKey
+      }));
       alert('Settings saved successfully!');
     } catch (error) {
       alert('Failed to save settings: ' + (error.response?.data?.error || error.message));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const generateLocationKey = () => {
+    const bytes = new Uint8Array(32);
+    window.crypto.getRandomValues(bytes);
+    const nextKey = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+    setSettings((current) => ({ ...current, driverLocationApiKey: nextKey }));
+    setShowLocationKey(true);
+    setCopiedLocationKey(false);
+  };
+
+  const copyLocationKey = async () => {
+    const key = (settings.driverLocationApiKey || '').trim();
+    if (!key) return;
+    try {
+      await navigator.clipboard.writeText(key);
+      setCopiedLocationKey(true);
+    } catch (error) {
+      alert('Could not copy the session key');
     }
   };
 
@@ -125,6 +153,47 @@ const SettingsPage = () => {
                   Hide invoiced loads
                 </label>
                 <small>When enabled, invoiced loads will be hidden from the main loads list</small>
+              </div>
+
+              <div className="form-section">
+                <h4>Driver Location API</h4>
+                <div className="form-group">
+                  <label>Session key</label>
+                  <div className="key-row">
+                    <input
+                      type={showLocationKey ? 'text' : 'password'}
+                      value={settings.driverLocationApiKey}
+                      onChange={(e) => {
+                        setSettings({
+                          ...settings,
+                          driverLocationApiKey: e.target.value
+                        });
+                        setCopiedLocationKey(false);
+                      }}
+                      placeholder="Session key"
+                      autoComplete="off"
+                      spellCheck={false}
+                    />
+                    <button
+                      type="button"
+                      className="secondary-btn"
+                      onClick={() => setShowLocationKey((visible) => !visible)}
+                    >
+                      {showLocationKey ? 'Hide' : 'Show'}
+                    </button>
+                    <button type="button" className="secondary-btn" onClick={copyLocationKey}>
+                      {copiedLocationKey ? 'Copied' : 'Copy'}
+                    </button>
+                    <button type="button" className="secondary-btn" onClick={generateLocationKey}>
+                      Generate new key
+                    </button>
+                  </div>
+                  <small>
+                    Callers retrieve each active driver&apos;s latest assigned delivery city, state, and date from
+                    GET /api/driver-locations. Send this key as Authorization: Bearer &lt;key&gt; or X-Api-Key.
+                    Save after changing the key.
+                  </small>
+                </div>
               </div>
 
               <div className="form-section">

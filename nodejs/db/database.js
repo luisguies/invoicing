@@ -415,6 +415,11 @@ const settingsSchema = new mongoose.Schema({
     type: Boolean,
     default: false
   },
+  driverLocationApiKey: {
+    type: String,
+    trim: true,
+    default: ''
+  },
   updated_at: {
     type: Date,
     default: Date.now

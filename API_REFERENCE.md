@@ -12,6 +12,7 @@ Public endpoints:
 - `POST /auth/logout`
 - `GET /auth/check`
 - `GET /health`
+- `GET /driver-locations` (requires the driver location session key in a header)
 
 ### POST /auth/login
 Authenticate with password from `LOGIN_PASSWORD`.
@@ -153,6 +154,34 @@ Delete load.
 - `PUT /drivers/:id`
 - `DELETE /drivers/:id`
 
+## Driver locations
+
+### GET /driver-locations
+Returns each active driver's latest assigned delivery location. The latest assigned load is the non-cancelled load with the newest `delivery_date`. If a driver has no assigned load, city and state are empty and `delivery_date` is `null`.
+
+This route does not use the office session cookie. Send the session key from Settings in one of these headers:
+- `Authorization: Bearer <session-key>`
+- `X-Api-Key: <session-key>`
+
+Do not put the key in the query string.
+
+**Response**
+```json
+{
+  "ok": true,
+  "drivers": [
+    {
+      "id": "driverObjectId",
+      "name": "Driver Name",
+      "carrier": { "id": "carrierObjectId", "name": "Carrier Name" },
+      "delivery_city": "Dallas",
+      "delivery_state": "TX",
+      "delivery_date": "2026-12-24"
+    }
+  ]
+}
+```
+
 ## Rules
 
 Invoice rule CRUD:
@@ -245,4 +274,5 @@ Update settings.
 - `defaultRate`
 - `billTo`
 - `hideInvoicedLoads`
+- `driverLocationApiKey` (session key for `GET /driver-locations`; at least 16 characters)
 

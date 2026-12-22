@@ -110,13 +110,14 @@ Main URLs:
 ## API Overview
 
 All endpoints are under `/api`.  
-Only `/api/auth/*` and `/api/health` are public; all other routes require an authenticated session.
+`/api/auth/*` and `/api/health` are public. `/api/agent/*` uses the agent token. `/api/driver-locations` uses the driver location session key from Settings. All other routes require an authenticated session.
 
 - **Auth**: `/api/auth/login`, `/api/auth/logout`, `/api/auth/check`
 - **Upload**: `/api/upload`
 - **Loads**: `/api/loads`, `/api/loads/grouped`, `/api/loads/invoiced`, `/api/loads/log`, `/api/loads/sub-dispatcher-report`, and load mutation endpoints
 - **Carriers**: `/api/carriers`
 - **Drivers**: `/api/drivers`
+- **Driver locations**: `/api/driver-locations`
 - **Rules**: `/api/rules`
 - **Invoices**: `/api/invoices`, `/api/invoices/generate`, `/api/invoices/upload-old`, `/api/invoices/extract-old-invoice`, `/api/invoices/save-extracted`
 - **Dispatchers**: `/api/dispatchers`

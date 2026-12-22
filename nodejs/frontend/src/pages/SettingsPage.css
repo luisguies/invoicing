@@ -82,6 +82,41 @@
   box-sizing: border-box;
 }
 
+.key-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.key-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.secondary-btn {
+  padding: 8px 12px;
+  background: #fff;
+  color: #333;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.secondary-btn:hover {
+  background: #f3f3f3;
+}
+
+@media (max-width: 720px) {
+  .key-row {
+    flex-wrap: wrap;
+  }
+
+  .key-row input {
+    flex: 1 1 100%;
+  }
+}
+
 .form-group small {
   display: block;
   margin-top: 5px;
