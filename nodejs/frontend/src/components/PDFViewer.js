@@ -1,7 +1,13 @@
 import React, { useState } from 'react';
 import './PDFViewer.css';
 
-const PDFViewer = ({ pdfUrl, invoiceNumber, documentTitle }) => {
+const PDFViewer = ({
+  pdfUrl,
+  invoiceNumber,
+  documentTitle,
+  loadingLabel = 'Loading PDF...',
+  errorLabel = 'Failed to load PDF'
+}) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -11,7 +17,7 @@ const PDFViewer = ({ pdfUrl, invoiceNumber, documentTitle }) => {
 
   const handleError = () => {
     setLoading(false);
-    setError('Failed to load PDF');
+    setError(true);
   };
 
   return (
@@ -19,12 +25,12 @@ const PDFViewer = ({ pdfUrl, invoiceNumber, documentTitle }) => {
       {loading && (
         <div className="pdf-loading">
           <div className="spinner"></div>
-          <p>Loading PDF...</p>
+          <p>{loadingLabel}</p>
         </div>
       )}
       {error && (
         <div className="pdf-error">
-          <p>{error}</p>
+          <p>{errorLabel}</p>
         </div>
       )}
       <iframe

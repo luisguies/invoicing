@@ -2,11 +2,14 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { checkAuth, login } from '../services/api';
 import { carrierUrl, getSite, officeUrl } from '../utils/site';
+import { useI18n } from '../i18n';
+import LanguageToggle from '../components/LanguageToggle';
 import './LoginPage.css';
 
 const LoginPage = ({ onLogin }) => {
   const site = getSite();
   const isCarrierSite = site === 'carrier';
+  const { t, tError } = useI18n();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -60,21 +63,26 @@ const LoginPage = ({ onLogin }) => {
 
   return (
     <div className={`login-page${isCarrierSite ? ' carrier-login' : ''}`}>
+      {isCarrierSite ? (
+        <div className="login-lang">
+          <LanguageToggle />
+        </div>
+      ) : null}
       <div className="login-container">
-        <h1>{isCarrierSite ? 'Carrier Portal' : 'Invoicing'}</h1>
+        <h1>{isCarrierSite ? t('login.title') : 'Invoicing'}</h1>
         <p className="login-subtitle">
           {isCarrierSite ? 'carriers.spotrans.com' : 'invoice.spotrans.com'}
         </p>
         <form onSubmit={handleSubmit} className="login-form">
           {isCarrierSite && (
             <div className="form-group">
-              <label htmlFor="username">Username</label>
+              <label htmlFor="username">{t('login.username')}</label>
               <input
                 type="text"
                 id="username"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="Username"
+                placeholder={t('login.usernamePlaceholder')}
                 autoComplete="username"
                 required
                 autoFocus
@@ -82,29 +90,31 @@ const LoginPage = ({ onLogin }) => {
             </div>
           )}
           <div className="form-group">
-            <label htmlFor="password">Password</label>
+            <label htmlFor="password">{isCarrierSite ? t('login.password') : 'Password'}</label>
             <input
               type="password"
               id="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="Password"
+              placeholder={isCarrierSite ? t('login.passwordPlaceholder') : 'Password'}
               autoComplete="current-password"
               required
               autoFocus={!isCarrierSite}
             />
           </div>
-          {error && <div className="error-message">{error}</div>}
+          {error && <div className="error-message">{isCarrierSite ? tError(error) : error}</div>}
           <button type="submit" disabled={loading} className="login-button">
-            {loading ? 'Logging in...' : 'Login'}
+            {isCarrierSite
+              ? (loading ? t('login.loggingIn') : t('login.login'))
+              : (loading ? 'Logging in...' : 'Login')}
           </button>
           <p className="login-hint">
             {isCarrierSite
-              ? 'Use the username and password created for your company.'
+              ? t('login.hint')
               : 'Office sign in uses the shared password.'}
           </p>
           <a className="login-site-link" href={isCarrierSite ? officeUrl() : carrierUrl()}>
-            {isCarrierSite ? 'Office sign in' : 'Carrier portal'}
+            {isCarrierSite ? t('login.officeSignIn') : 'Carrier portal'}
           </a>
         </form>
       </div>

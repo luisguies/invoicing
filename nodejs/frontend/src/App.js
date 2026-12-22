@@ -17,6 +17,7 @@ import DriverBoardPage from './pages/DriverBoardPage';
 import CarrierPortalPage from './pages/CarrierPortalPage';
 import { checkAuth } from './services/api';
 import { getSite } from './utils/site';
+import { useI18n } from './i18n';
 import './App.css';
 
 function normalizeAuth(result) {
@@ -32,8 +33,11 @@ function normalizeAuth(result) {
 }
 
 function App() {
+  const { t } = useI18n();
   const [auth, setAuth] = useState(null);
   const [loading, setLoading] = useState(true);
+  const site = getSite();
+  const isCarrierSite = site === 'carrier';
 
   useEffect(() => {
     const verifyAuth = async () => {
@@ -50,11 +54,8 @@ function App() {
   }, []);
 
   if (loading) {
-    return <div className="loading-screen">Loading...</div>;
+    return <div className="loading-screen">{isCarrierSite ? t('common.loading') : 'Loading...'}</div>;
   }
-
-  const site = getSite();
-  const isCarrierSite = site === 'carrier';
   const signedIn = isCarrierSite
     ? auth?.role === 'carrier'
     : Boolean(auth && auth.role !== 'carrier');

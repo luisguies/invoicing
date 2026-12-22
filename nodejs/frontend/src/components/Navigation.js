@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { logout } from '../services/api';
+import { useI18n } from '../i18n';
+import LanguageToggle from './LanguageToggle';
 import './Navigation.css';
 
 const STAFF_LINKS = [
@@ -18,19 +20,22 @@ const STAFF_LINKS = [
   { to: '/settings', label: 'Settings', active: (pathname) => pathname.startsWith('/settings') }
 ];
 
-const CARRIER_LINKS = [
-  { to: '/dashboard', label: 'Dashboard', active: (pathname) => pathname === '/dashboard' },
-  { to: '/my-invoices', label: 'Invoices', active: (pathname) => pathname === '/my-invoices' },
-  { to: '/my-payments', label: 'Payments', active: (pathname) => pathname === '/my-payments' },
-  { to: '/my-loads', label: 'Loads', active: (pathname) => pathname === '/my-loads' }
-];
-
 const Navigation = ({ account }) => {
   const location = useLocation();
   const navigate = useNavigate();
+  const { t } = useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
   const isCarrier = account?.role === 'carrier';
-  const links = isCarrier ? CARRIER_LINKS : STAFF_LINKS;
+  const carrierLinks = [
+    { to: '/dashboard', label: t('nav.dashboard'), active: (pathname) => pathname === '/dashboard' },
+    { to: '/my-invoices', label: t('nav.invoices'), active: (pathname) => pathname === '/my-invoices' },
+    { to: '/my-payments', label: t('nav.payments'), active: (pathname) => pathname === '/my-payments' },
+    { to: '/my-loads', label: t('nav.loads'), active: (pathname) => pathname === '/my-loads' }
+  ];
+  const links = isCarrier ? carrierLinks : STAFF_LINKS;
+  const menuLabel = isCarrier
+    ? (menuOpen ? t('nav.closeMenu') : t('nav.openMenu'))
+    : (menuOpen ? 'Close navigation menu' : 'Open navigation menu');
 
   useEffect(() => {
     setMenuOpen(false);
@@ -54,34 +59,39 @@ const Navigation = ({ account }) => {
     <nav className="navigation">
       <div className="nav-container">
         <h1 className={`nav-title${isCarrier ? ' carrier-title' : ''}`}>
-          {isCarrier ? (account.carrierName || 'Carrier Portal') : 'Invoicing System'}
+          {isCarrier ? (account.carrierName || t('nav.portalTitle')) : 'Invoicing System'}
         </h1>
-        <button
-          className="nav-toggle"
-          onClick={() => setMenuOpen((prevOpen) => !prevOpen)}
-          aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-          aria-expanded={menuOpen}
-          aria-controls="navigation-links"
-          type="button"
-        >
-          <span className="nav-toggle-line"></span>
-          <span className="nav-toggle-line"></span>
-          <span className="nav-toggle-line"></span>
-        </button>
-        <div id="navigation-links" className={`nav-links ${menuOpen ? 'open' : ''}`}>
-          {links.map((link) => (
-            <Link
-              key={link.to}
-              to={link.to}
-              className={link.active(location.pathname) ? 'active' : ''}
-              onClick={closeMenu}
+        <div className="nav-cluster">
+          <div id="navigation-links" className={`nav-links ${menuOpen ? 'open' : ''}`}>
+            {links.map((link) => (
+              <Link
+                key={link.to}
+                to={link.to}
+                className={link.active(location.pathname) ? 'active' : ''}
+                onClick={closeMenu}
+              >
+                {link.label}
+              </Link>
+            ))}
+            <button onClick={handleLogout} className="logout-btn" type="button">
+              {isCarrier ? t('nav.logout') : 'Logout'}
+            </button>
+          </div>
+          <div className="nav-tools">
+            {isCarrier ? <LanguageToggle /> : null}
+            <button
+              className="nav-toggle"
+              onClick={() => setMenuOpen((prevOpen) => !prevOpen)}
+              aria-label={menuLabel}
+              aria-expanded={menuOpen}
+              aria-controls="navigation-links"
+              type="button"
             >
-              {link.label}
-            </Link>
-          ))}
-          <button onClick={handleLogout} className="logout-btn" type="button">
-            Logout
-          </button>
+              <span className="nav-toggle-line"></span>
+              <span className="nav-toggle-line"></span>
+              <span className="nav-toggle-line"></span>
+            </button>
+          </div>
         </div>
       </div>
     </nav>

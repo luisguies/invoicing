@@ -128,3 +128,10 @@
   color: #1b6ca8;
 }
 
+.login-lang {
+  position: fixed;
+  top: 0.75rem;
+  right: 0.75rem;
+  z-index: 5;
+}
+

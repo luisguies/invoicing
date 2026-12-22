@@ -3,3 +3,4 @@ keys/
 *.env
 spo-transport-invoices-9936b835298b.json
 *.ps1
+/node_modules

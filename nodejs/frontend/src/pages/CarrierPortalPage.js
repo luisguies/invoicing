@@ -11,6 +11,7 @@ import {
 } from '../services/api';
 import { formatDate } from '../utils/dateUtils';
 import PDFViewer from '../components/PDFViewer';
+import { useI18n } from '../i18n';
 import './CarrierPortalPage.css';
 
 const EMPTY_FILTERS = { status: 'all', q: '', dateFrom: '', dateTo: '' };
@@ -26,13 +27,6 @@ const place = (city, state) => {
   const stateText = (state || '').trim();
   if (cityText && stateText) return `${cityText}, ${stateText}`;
   return cityText || stateText || '—';
-};
-
-const loadStatusLabel = {
-  open: 'Open',
-  confirmed: 'Confirmed',
-  invoiced: 'Invoiced',
-  cancelled: 'Cancelled'
 };
 
 async function readApiError(error, fallback) {
@@ -69,6 +63,7 @@ const sectionFromPath = (pathname) => {
 
 const CarrierPortalPage = () => {
   const location = useLocation();
+  const { t, tError } = useI18n();
   const section = sectionFromPath(location.pathname);
   const [summary, setSummary] = useState(null);
   const [invoices, setInvoices] = useState([]);
@@ -87,7 +82,7 @@ const CarrierPortalPage = () => {
   const [busyId, setBusyId] = useState(null);
   const [proofInvoice, setProofInvoice] = useState(null);
   const [proofError, setProofError] = useState('');
-  const [proofMessage, setProofMessage] = useState('');
+  const [proofMessage, setProofMessage] = useState(null);
 
   useEffect(() => {
     return () => {
@@ -191,7 +186,7 @@ const CarrierPortalPage = () => {
       if (download) {
         downloadBlob(blob, filename);
       } else {
-        setPdf({ url: window.URL.createObjectURL(blob), title: filename });
+        setPdf({ url: window.URL.createObjectURL(blob), kind: 'file', title: filename });
       }
     } catch (err) {
       setError(await readApiError(err, 'Failed to open invoice'));
@@ -209,7 +204,11 @@ const CarrierPortalPage = () => {
       if (download) {
         downloadBlob(blob, filename);
       } else {
-        setPdf({ url: window.URL.createObjectURL(blob), title: `Rate confirmation ${load.load_number}` });
+        setPdf({
+          url: window.URL.createObjectURL(blob),
+          kind: 'rate',
+          number: load.load_number || ''
+        });
       }
     } catch (err) {
       setError(await readApiError(err, 'Failed to open rate confirmation'));
@@ -227,10 +226,10 @@ const CarrierPortalPage = () => {
     if (!proofInvoice) return;
     setBusyId(proofInvoice._id);
     setProofError('');
-    setProofMessage('');
+    setProofMessage(null);
     try {
       await submitCarrierPaymentProof(proofInvoice._id, file);
-      setProofMessage(`Payment proof submitted for ${proofInvoice.invoice_number}. The office will confirm it.`);
+      setProofMessage({ invoice: proofInvoice.invoice_number });
       setProofInvoice(null);
       setRefreshKey((key) => key + 1);
     } catch (err) {
@@ -241,12 +240,16 @@ const CarrierPortalPage = () => {
   };
 
   const title = section === 'invoices'
-    ? 'Invoices'
+    ? t('portal.invoices')
     : section === 'payments'
-      ? 'Payments'
+      ? t('portal.payments')
       : section === 'loads'
-        ? 'Loads'
-        : 'Dashboard';
+        ? t('portal.loads')
+        : t('portal.dashboard');
+
+  const pdfTitle = pdf?.kind === 'rate'
+    ? t('portal.rateConfirmationTitle', { number: pdf.number })
+    : pdf?.title;
 
   return (
     <div className="carrier-portal">
@@ -255,54 +258,58 @@ const CarrierPortalPage = () => {
           <h2>{title}</h2>
           <p>
             {summary?.carrier?.name
-              ? `${summary.carrier.name}${summary.account?.display_name ? ` · Signed in as ${summary.account.display_name}` : ''}`
-              : 'Your company’s invoices, payments, loads, and rate confirmations.'}
+              ? `${summary.carrier.name}${summary.account?.display_name ? ` · ${t('portal.signedInAs', { name: summary.account.display_name })}` : ''}`
+              : t('portal.subtitle')}
           </p>
         </div>
         <button type="button" className="portal-refresh" onClick={() => setRefreshKey((key) => key + 1)}>
-          Refresh
+          {t('common.refresh')}
         </button>
       </div>
 
-      {error && <div className="portal-error">{error}</div>}
-      {proofMessage && <div className="portal-success">{proofMessage}</div>}
-      {loading ? <div className="portal-loading">Loading...</div> : null}
+      {error && <div className="portal-error">{tError(error)}</div>}
+      {proofMessage && (
+        <div className="portal-success">
+          {t('portal.proofSubmittedFor', { invoice: proofMessage.invoice })}
+        </div>
+      )}
+      {loading ? <div className="portal-loading">{t('common.loading')}</div> : null}
 
       {!loading && section === 'overview' && summary && (
         <>
           <div className="stat-grid">
             <Link to="/my-loads" className="stat-card">
-              <span>Open loads</span>
+              <span>{t('portal.openLoads')}</span>
               <strong>{summary.stats.open_loads}</strong>
             </Link>
             <Link to="/my-invoices" className="stat-card">
-              <span>Open invoices</span>
+              <span>{t('portal.openInvoices')}</span>
               <strong>{summary.stats.open_invoices}</strong>
             </Link>
             <Link to="/my-invoices" className="stat-card">
-              <span>Outstanding</span>
+              <span>{t('portal.outstanding')}</span>
               <strong>{formatMoney(summary.stats.outstanding)}</strong>
             </Link>
             <Link to="/my-payments" className="stat-card">
-              <span>Paid</span>
+              <span>{t('portal.paid')}</span>
               <strong>{formatMoney(summary.stats.paid_total)}</strong>
             </Link>
           </div>
 
           <div className="portal-columns">
             <section>
-              <h3>Recent invoices</h3>
+              <h3>{t('portal.recentInvoices')}</h3>
               <InvoiceTable
                 invoices={summary.recent_invoices}
                 busyId={busyId}
                 onView={(invoice) => openInvoicePdf(invoice, false)}
                 onDownload={(invoice) => openInvoicePdf(invoice, true)}
                 onSubmitPayment={openPaymentProof}
-                empty="No invoices yet."
+                empty={t('portal.noInvoicesYet')}
               />
             </section>
             <section>
-              <h3>Recent payments</h3>
+              <h3>{t('portal.recentPayments')}</h3>
               <PaymentTable
                 payments={summary.recent_payments}
                 busyId={busyId}
@@ -310,19 +317,19 @@ const CarrierPortalPage = () => {
                   _id: payment.invoice_id,
                   invoice_number: payment.invoice_number
                 }, false)}
-                empty="No payments recorded yet."
+                empty={t('portal.noPaymentsYet')}
               />
             </section>
           </div>
 
           <section className="portal-section">
-            <h3>Recent loads</h3>
+            <h3>{t('portal.recentLoads')}</h3>
             <LoadTable
               loads={summary.recent_loads}
               busyId={busyId}
               onView={(load) => openRateConfirmation(load, false)}
               onDownload={(load) => openRateConfirmation(load, true)}
-              empty="No loads yet."
+              empty={t('portal.noLoadsYet')}
             />
           </section>
         </>
@@ -342,24 +349,24 @@ const CarrierPortalPage = () => {
               value={invoiceDraft.status}
               onChange={(event) => setInvoiceDraft({ ...invoiceDraft, status: event.target.value })}
             >
-              <option value="all">All invoices</option>
-              <option value="unpaid">Unpaid</option>
-              <option value="partial">Partial</option>
-              <option value="paid">Paid</option>
+              <option value="all">{t('portal.allInvoices')}</option>
+              <option value="unpaid">{t('portal.unpaid')}</option>
+              <option value="partial">{t('portal.partial')}</option>
+              <option value="paid">{t('portal.paid')}</option>
             </select>
             <input
               type="date"
               value={invoiceDraft.dateFrom}
               onChange={(event) => setInvoiceDraft({ ...invoiceDraft, dateFrom: event.target.value })}
-              aria-label="From date"
+              aria-label={t('portal.fromDate')}
             />
             <input
               type="date"
               value={invoiceDraft.dateTo}
               onChange={(event) => setInvoiceDraft({ ...invoiceDraft, dateTo: event.target.value })}
-              aria-label="To date"
+              aria-label={t('portal.toDate')}
             />
-            <button type="submit">Search</button>
+            <button type="submit">{t('common.search')}</button>
           </form>
           <InvoiceTable
             invoices={invoices}
@@ -367,7 +374,7 @@ const CarrierPortalPage = () => {
             onView={(invoice) => openInvoicePdf(invoice, false)}
             onDownload={(invoice) => openInvoicePdf(invoice, true)}
             onSubmitPayment={openPaymentProof}
-            empty="No invoices match this search."
+            empty={t('portal.noInvoicesMatch')}
           />
         </>
       )}
@@ -386,23 +393,23 @@ const CarrierPortalPage = () => {
               value={paymentDraft.status}
               onChange={(event) => setPaymentDraft({ ...paymentDraft, status: event.target.value })}
             >
-              <option value="all">All payments</option>
-              <option value="paid">Paid in full</option>
-              <option value="partial">Partial</option>
+              <option value="all">{t('portal.allPayments')}</option>
+              <option value="paid">{t('portal.paidInFull')}</option>
+              <option value="partial">{t('portal.partial')}</option>
             </select>
             <input
               type="date"
               value={paymentDraft.dateFrom}
               onChange={(event) => setPaymentDraft({ ...paymentDraft, dateFrom: event.target.value })}
-              aria-label="From date"
+              aria-label={t('portal.fromDate')}
             />
             <input
               type="date"
               value={paymentDraft.dateTo}
               onChange={(event) => setPaymentDraft({ ...paymentDraft, dateTo: event.target.value })}
-              aria-label="To date"
+              aria-label={t('portal.toDate')}
             />
-            <button type="submit">Search</button>
+            <button type="submit">{t('common.search')}</button>
           </form>
           <PaymentTable
             payments={payments}
@@ -411,7 +418,7 @@ const CarrierPortalPage = () => {
               _id: payment.invoice_id,
               invoice_number: payment.invoice_number
             }, false)}
-            empty="No payments match this search."
+            empty={t('portal.noPaymentsMatch')}
           />
         </>
       )}
@@ -430,37 +437,37 @@ const CarrierPortalPage = () => {
               type="text"
               value={loadDraft.q}
               onChange={(event) => setLoadDraft({ ...loadDraft, q: event.target.value })}
-              placeholder="Load number"
+              placeholder={t('portal.loadNumber')}
             />
             <select
               value={loadDraft.status}
               onChange={(event) => setLoadDraft({ ...loadDraft, status: event.target.value })}
             >
-              <option value="all">All loads</option>
-              <option value="open">Open</option>
-              <option value="invoiced">Invoiced</option>
-              <option value="cancelled">Cancelled</option>
+              <option value="all">{t('portal.allLoads')}</option>
+              <option value="open">{t('portal.statusOpen')}</option>
+              <option value="invoiced">{t('portal.statusInvoiced')}</option>
+              <option value="cancelled">{t('portal.statusCancelled')}</option>
             </select>
             <input
               type="date"
               value={loadDraft.dateFrom}
               onChange={(event) => setLoadDraft({ ...loadDraft, dateFrom: event.target.value })}
-              aria-label="Pickup from"
+              aria-label={t('portal.pickupFrom')}
             />
             <input
               type="date"
               value={loadDraft.dateTo}
               onChange={(event) => setLoadDraft({ ...loadDraft, dateTo: event.target.value })}
-              aria-label="Pickup to"
+              aria-label={t('portal.pickupTo')}
             />
-            <button type="submit">Search</button>
+            <button type="submit">{t('common.search')}</button>
           </form>
           <LoadTable
             loads={loads}
             busyId={busyId}
             onView={(load) => openRateConfirmation(load, false)}
             onDownload={(load) => openRateConfirmation(load, true)}
-            empty="No loads match this search."
+            empty={t('portal.noLoadsMatch')}
           />
         </>
       )}
@@ -468,10 +475,15 @@ const CarrierPortalPage = () => {
       {pdf && (
         <div className="carrier-pdf-modal">
           <div className="carrier-pdf-header">
-            <h3>{pdf.title}</h3>
-            <button type="button" onClick={() => setPdf(null)} aria-label="Close">×</button>
+            <h3>{pdfTitle}</h3>
+            <button type="button" onClick={() => setPdf(null)} aria-label={t('common.close')}>×</button>
           </div>
-          <PDFViewer pdfUrl={pdf.url} documentTitle={pdf.title} />
+          <PDFViewer
+            pdfUrl={pdf.url}
+            documentTitle={pdfTitle}
+            loadingLabel={t('portal.loadingPdf')}
+            errorLabel={t('portal.pdfFailed')}
+          />
         </div>
       )}
 
@@ -494,44 +506,51 @@ const CarrierPortalPage = () => {
 };
 
 function InvoiceTable({ invoices, busyId, onView, onDownload, onSubmitPayment, empty }) {
+  const { t } = useI18n();
   if (!invoices || invoices.length === 0) return <p className="portal-empty">{empty}</p>;
   return (
     <div className="portal-table-wrap">
       <table className="portal-table">
         <thead>
           <tr>
-            <th>Date</th>
-            <th>Invoice</th>
-            <th>Loads</th>
-            <th>Total</th>
-            <th>Paid</th>
-            <th>Remaining</th>
-            <th>Actions</th>
+            <th>{t('portal.date')}</th>
+            <th>{t('portal.invoice')}</th>
+            <th>{t('portal.loadsCount')}</th>
+            <th>{t('portal.total')}</th>
+            <th>{t('portal.paid')}</th>
+            <th>{t('portal.remaining')}</th>
+            <th>{t('portal.actions')}</th>
           </tr>
         </thead>
         <tbody>
           {invoices.map((invoice) => (
             <tr key={invoice._id}>
-              <td data-label="Date">{formatDate(invoice.invoice_date) || '—'}</td>
-              <td data-label="Invoice">{invoice.invoice_number}</td>
-              <td data-label="Loads">{invoice.load_count}</td>
-              <td data-label="Total">{formatMoney(invoice.total)}</td>
-              <td data-label="Paid">
+              <td data-label={t('portal.date')}>{formatDate(invoice.invoice_date) || '—'}</td>
+              <td data-label={t('portal.invoice')}>{invoice.invoice_number}</td>
+              <td data-label={t('portal.loadsCount')}>{invoice.load_count}</td>
+              <td data-label={t('portal.total')}>{formatMoney(invoice.total)}</td>
+              <td data-label={t('portal.paid')}>
                 {invoice.paid ? (
-                  <span className="portal-badge paid">Paid{invoice.paid_date ? ` ${formatDate(invoice.paid_date)}` : ''}</span>
+                  <span className="portal-badge paid">
+                    {invoice.paid_date
+                      ? t('portal.paidOn', { date: formatDate(invoice.paid_date) })
+                      : t('portal.paid')}
+                  </span>
                 ) : invoice.partial ? (
-                  <span className="portal-badge partial">Partial {formatMoney(invoice.paid_amount)}</span>
+                  <span className="portal-badge partial">
+                    {t('portal.partialAmount', { amount: formatMoney(invoice.paid_amount) })}
+                  </span>
                 ) : (
-                  <span className="portal-badge unpaid">Unpaid</span>
+                  <span className="portal-badge unpaid">{t('portal.unpaid')}</span>
                 )}
                 {invoice.payment_submitted && !invoice.paid ? (
-                  <span className="portal-badge submitted">Proof submitted</span>
+                  <span className="portal-badge submitted">{t('portal.proofSubmitted')}</span>
                 ) : null}
               </td>
-              <td data-label="Remaining">{formatMoney(invoice.remaining)}</td>
-              <td data-label="Actions" className="portal-actions">
-                <button type="button" onClick={() => onView(invoice)} disabled={busyId === invoice._id}>View</button>
-                <button type="button" onClick={() => onDownload(invoice)} disabled={busyId === invoice._id}>Download</button>
+              <td data-label={t('portal.remaining')}>{formatMoney(invoice.remaining)}</td>
+              <td data-label={t('portal.actions')} className="portal-actions">
+                <button type="button" onClick={() => onView(invoice)} disabled={busyId === invoice._id}>{t('common.view')}</button>
+                <button type="button" onClick={() => onDownload(invoice)} disabled={busyId === invoice._id}>{t('common.download')}</button>
                 {onSubmitPayment && !invoice.paid && invoice.remaining > 0 ? (
                   <button
                     type="button"
@@ -539,7 +558,7 @@ function InvoiceTable({ invoices, busyId, onView, onDownload, onSubmitPayment, e
                     onClick={() => onSubmitPayment(invoice)}
                     disabled={busyId === invoice._id}
                   >
-                    {invoice.payment_submitted ? 'Replace proof' : 'Submit payment'}
+                    {invoice.payment_submitted ? t('portal.replaceProof') : t('portal.submitPayment')}
                   </button>
                 ) : null}
               </td>
@@ -552,35 +571,36 @@ function InvoiceTable({ invoices, busyId, onView, onDownload, onSubmitPayment, e
 }
 
 function PaymentTable({ payments, busyId, onView, empty }) {
+  const { t } = useI18n();
   if (!payments || payments.length === 0) return <p className="portal-empty">{empty}</p>;
   return (
     <div className="portal-table-wrap">
       <table className="portal-table">
         <thead>
           <tr>
-            <th>Paid date</th>
-            <th>Invoice</th>
-            <th>Amount</th>
-            <th>Status</th>
-            <th>Remaining</th>
+            <th>{t('portal.paidDate')}</th>
+            <th>{t('portal.invoice')}</th>
+            <th>{t('portal.amount')}</th>
+            <th>{t('portal.status')}</th>
+            <th>{t('portal.remaining')}</th>
             <th></th>
           </tr>
         </thead>
         <tbody>
           {payments.map((payment) => (
             <tr key={`${payment.invoice_id}-${payment.paid_date || ''}`}>
-              <td data-label="Paid date">{formatDate(payment.paid_date) || '—'}</td>
-              <td data-label="Invoice">{payment.invoice_number}</td>
-              <td data-label="Amount">{formatMoney(payment.amount)}</td>
-              <td data-label="Status">
+              <td data-label={t('portal.paidDate')}>{formatDate(payment.paid_date) || '—'}</td>
+              <td data-label={t('portal.invoice')}>{payment.invoice_number}</td>
+              <td data-label={t('portal.amount')}>{formatMoney(payment.amount)}</td>
+              <td data-label={t('portal.status')}>
                 <span className={`portal-badge ${payment.status === 'paid' ? 'paid' : 'partial'}`}>
-                  {payment.status === 'paid' ? 'Paid' : 'Partial'}
+                  {payment.status === 'paid' ? t('portal.paid') : t('portal.partial')}
                 </span>
               </td>
-              <td data-label="Remaining">{formatMoney(payment.remaining)}</td>
-              <td data-label="Actions" className="portal-actions">
+              <td data-label={t('portal.remaining')}>{formatMoney(payment.remaining)}</td>
+              <td data-label={t('portal.actions')} className="portal-actions">
                 <button type="button" onClick={() => onView(payment)} disabled={busyId === payment.invoice_id}>
-                  View invoice
+                  {t('portal.viewInvoice')}
                 </button>
               </td>
             </tr>
@@ -592,47 +612,54 @@ function PaymentTable({ payments, busyId, onView, empty }) {
 }
 
 function LoadTable({ loads, busyId, onView, onDownload, empty }) {
+  const { t } = useI18n();
+  const statusLabel = {
+    open: t('portal.statusOpen'),
+    confirmed: t('portal.statusConfirmed'),
+    invoiced: t('portal.statusInvoiced'),
+    cancelled: t('portal.statusCancelled')
+  };
   if (!loads || loads.length === 0) return <p className="portal-empty">{empty}</p>;
   return (
     <div className="portal-table-wrap">
       <table className="portal-table">
         <thead>
           <tr>
-            <th>Load</th>
-            <th>Pickup</th>
-            <th>Delivery</th>
-            <th>Lane</th>
-            <th>Driver</th>
-            <th>Pay</th>
-            <th>Status</th>
-            <th>Rate confirmation</th>
+            <th>{t('portal.load')}</th>
+            <th>{t('portal.pickup')}</th>
+            <th>{t('portal.delivery')}</th>
+            <th>{t('portal.lane')}</th>
+            <th>{t('portal.driver')}</th>
+            <th>{t('portal.pay')}</th>
+            <th>{t('portal.status')}</th>
+            <th>{t('portal.rateConfirmation')}</th>
           </tr>
         </thead>
         <tbody>
           {loads.map((load) => (
             <tr key={load._id}>
-              <td data-label="Load">
+              <td data-label={t('portal.load')}>
                 {load.load_number}
                 {load.tonu ? <span className="portal-badge tonu">TONU</span> : null}
               </td>
-              <td data-label="Pickup">{formatDate(load.pickup_date) || '—'}</td>
-              <td data-label="Delivery">{formatDate(load.delivery_date) || '—'}</td>
-              <td data-label="Lane">
+              <td data-label={t('portal.pickup')}>{formatDate(load.pickup_date) || '—'}</td>
+              <td data-label={t('portal.delivery')}>{formatDate(load.delivery_date) || '—'}</td>
+              <td data-label={t('portal.lane')}>
                 {place(load.pickup_city, load.pickup_state)} → {place(load.delivery_city, load.delivery_state)}
               </td>
-              <td data-label="Driver">{load.driver_name || '—'}</td>
-              <td data-label="Pay">{formatMoney(load.total_pay)}</td>
-              <td data-label="Status">
-                <span className={`portal-badge ${load.status}`}>{loadStatusLabel[load.status] || load.status}</span>
+              <td data-label={t('portal.driver')}>{load.driver_name || '—'}</td>
+              <td data-label={t('portal.pay')}>{formatMoney(load.total_pay)}</td>
+              <td data-label={t('portal.status')}>
+                <span className={`portal-badge ${load.status}`}>{statusLabel[load.status] || load.status}</span>
               </td>
-              <td data-label="Rate confirmation" className="portal-actions">
+              <td data-label={t('portal.rateConfirmation')} className="portal-actions">
                 {load.has_rate_confirmation ? (
                   <>
-                    <button type="button" onClick={() => onView(load)} disabled={busyId === load._id}>View</button>
-                    <button type="button" onClick={() => onDownload(load)} disabled={busyId === load._id}>Download</button>
+                    <button type="button" onClick={() => onView(load)} disabled={busyId === load._id}>{t('common.view')}</button>
+                    <button type="button" onClick={() => onDownload(load)} disabled={busyId === load._id}>{t('common.download')}</button>
                   </>
                 ) : (
-                  <span className="portal-muted">No file</span>
+                  <span className="portal-muted">{t('portal.noFile')}</span>
                 )}
               </td>
             </tr>
@@ -648,26 +675,27 @@ export default CarrierPortalPage;
 const PROOF_FILE_PATTERN = /\.(jpe?g|png|gif|webp|bmp|tiff?|heic|heif|pdf)$/i;
 
 function PaymentProofModal({ invoice, busy, error, onClose, onSubmit }) {
+  const { t, tError } = useI18n();
   const [file, setFile] = useState(null);
   const [localError, setLocalError] = useState('');
 
   const handleSubmit = (event) => {
     event.preventDefault();
     if (!file) {
-      setLocalError('Choose a photo or PDF of the payment.');
+      setLocalError('portal.chooseProof');
       return;
     }
     const allowedType = file.type === 'application/pdf' || file.type.startsWith('image/');
     if (!PROOF_FILE_PATTERN.test(file.name || '') && !allowedType) {
-      setLocalError('Upload a JPG, PNG, GIF, WEBP, or PDF.');
+      setLocalError('portal.badProofType');
       return;
     }
     if (file.type === 'image/svg+xml') {
-      setLocalError('Upload a JPG, PNG, GIF, WEBP, or PDF.');
+      setLocalError('portal.badProofType');
       return;
     }
     if (file.size > 15 * 1024 * 1024) {
-      setLocalError('File must be 15 MB or smaller.');
+      setLocalError('portal.proofTooBig');
       return;
     }
     setLocalError('');
@@ -681,15 +709,13 @@ function PaymentProofModal({ invoice, busy, error, onClose, onSubmit }) {
         onClick={(event) => event.stopPropagation()}
         onSubmit={handleSubmit}
       >
-        <h3>{invoice.payment_submitted ? 'Replace payment proof' : 'Submit payment proof'}</h3>
+        <h3>{invoice.payment_submitted ? t('portal.replaceProofTitle') : t('portal.submitProofTitle')}</h3>
         <p>
-          Invoice <strong>{invoice.invoice_number}</strong>
+          {t('portal.invoice')} <strong>{invoice.invoice_number}</strong>
         </p>
-        <p>Amount due: <strong>{formatMoney(invoice.remaining)}</strong></p>
-        <p className="proof-modal-note">
-          Upload a photo or PDF showing the payment. The office will review it and confirm the invoice.
-        </p>
-        <label htmlFor="payment-proof-file">Proof of payment</label>
+        <p>{t('portal.amountDue')}: <strong>{formatMoney(invoice.remaining)}</strong></p>
+        <p className="proof-modal-note">{t('portal.proofNote')}</p>
+        <label htmlFor="payment-proof-file">{t('portal.proofLabel')}</label>
         <input
           id="payment-proof-file"
           type="file"
@@ -699,11 +725,13 @@ function PaymentProofModal({ invoice, busy, error, onClose, onSubmit }) {
             setLocalError('');
           }}
         />
-        {(localError || error) && <div className="portal-error">{localError || error}</div>}
+        {(localError || error) && (
+          <div className="portal-error">{localError ? t(localError) : tError(error)}</div>
+        )}
         <div className="proof-modal-actions">
-          <button type="button" className="proof-cancel" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="button" className="proof-cancel" onClick={onClose} disabled={busy}>{t('common.cancel')}</button>
           <button type="submit" className="portal-pay-btn" disabled={busy}>
-            {busy ? 'Uploading...' : 'Submit'}
+            {busy ? t('portal.uploading') : t('common.submit')}
           </button>
         </div>
       </form>
